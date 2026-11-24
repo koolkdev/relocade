@@ -7,22 +7,19 @@ use relocade_x86::{
 #[cfg(target_arch = "wasm32")]
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_dedicated_worker);
 
-fn target() -> ExecutionTarget {
-    Compiler::new(ExecutionProfile::Real16).target()
-}
-
 #[test]
 fn physical_pc_admits_canonical_real_mode_and_protected_ring_three() {
     use SegmentDefaultSize::{Bits16, Bits32};
     let mut wide_code = CpuState::protected_mode(Bits32, Bits16);
     wide_code.segments.cs.big = 0x80; // Every nonzero cache byte represents CS.D=1.
     wide_code.flags.set_eflags(0x3002); // The physical PC can enter with IF clear and IOPL 3.
-    for cpu in [
-        CpuState::real_mode(),
-        CpuState::protected_mode(Bits16, Bits32),
-        wide_code,
-    ] {
-        assert!(CpuConfig::pc(cpu).is_ok());
+    let pc = CpuConfig::pc(CpuState::real_mode()).unwrap();
+    for protected in [CpuState::protected_mode(Bits16, Bits32), wide_code] {
+        assert!(CpuConfig::pc(protected).is_ok());
+        assert!(matches!(
+            CpuConfig::new(pc.execution_target(), protected),
+            Err(ConfigurationError::IncompatibleCpu)
+        ));
     }
     // Setting PE on the reset real-mode image leaves CS at ring zero.
     let mut cpu = CpuState::real_mode();
@@ -60,8 +57,23 @@ async fn check_memory_profile() {
             Err(relocade_machine::Error::Configuration(error)) if error == expected
         ));
     }
-    let real = CpuConfig::new(target(), CpuState::real_mode()).unwrap();
-    Cpu::new(memory, real, Default::default()).await.unwrap();
+    let real = CpuState::real_mode();
+    let protected = CpuState::default();
+    let pc = CpuConfig::pc(real).unwrap();
+    let fixed = CpuConfig::new(pc.execution_target(), real).unwrap();
+    let pc = Cpu::new(memory.clone(), pc, Default::default())
+        .await
+        .unwrap();
+    pc.cpu_state().restore(&protected).unwrap();
+    assert_eq!(pc.cpu_state().snapshot(), protected);
+    drop(pc);
+
+    let fixed = Cpu::new(memory, fixed, Default::default()).await.unwrap();
+    assert_eq!(
+        fixed.cpu_state().restore(&protected),
+        Err(ConfigurationError::IncompatibleCpu)
+    );
+    assert_eq!(fixed.cpu_state().snapshot(), real);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
