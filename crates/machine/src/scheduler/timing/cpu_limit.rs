@@ -9,11 +9,19 @@ use std::{
     time::Duration,
 };
 
+const MAX_LAG: Duration = Duration::from_millis(20);
+
 pub(super) struct CpuLimit {
     rate: TickRate,
     burst: u64,
-    start: Option<(Timestamp, Timestamp)>,
+    pacing: Option<Pacing>,
     wait: Option<Sleep>,
+}
+
+struct Pacing {
+    first_retired: Timestamp,
+    host_start: Timestamp,
+    burst_start: u64,
 }
 
 impl CpuLimit {
@@ -26,7 +34,7 @@ impl CpuLimit {
         Self {
             rate,
             burst,
-            start: None,
+            pacing: None,
             wait: None,
         }
     }
@@ -34,21 +42,33 @@ impl CpuLimit {
     /// Returns the number of instructions left before the next throughput check.
     pub(super) fn poll(&mut self, host: &Clock, retired: u64, cx: &mut Context<'_>) -> Poll<u64> {
         let count = Timestamp::from_ticks(retired);
-        let (first, began) = *self.start.get_or_insert_with(|| (count, host.now()));
-        let used = retired.wrapping_sub(first.ticks());
+        let pacing = self.pacing.get_or_insert_with(|| Pacing {
+            first_retired: count,
+            host_start: host.now(),
+            burst_start: retired,
+        });
+        let used = retired.wrapping_sub(pacing.burst_start);
         if used < self.burst {
             return Poll::Ready(self.burst - used);
         }
 
-        // Charge actual retirement, including block overshoot. Wall time spent in
-        // other work can cover this burst, but never earns an unlimited future burst.
-        let end = host.deadline_after(began, self.rate.duration_between_ceil(first, count));
-        if host.now() < end {
+        // Charge cumulative retirement so timer jitter and deadline rounding
+        // do not reduce throughput on every burst.
+        let elapsed = self.rate.duration_between_ceil(pacing.first_retired, count);
+        let end = host.deadline_after(pacing.host_start, elapsed);
+        let mut now = host.now();
+        if now < end {
             let wait = self.wait.get_or_insert_with(|| host.sleep_until(end));
             ready!(Pin::new(wait).poll(cx));
+            now = host.now();
+        }
+        if host.duration_between(end, now) > MAX_LAG {
+            // A long stall starts a new schedule without banking CPU time.
+            pacing.first_retired = count;
+            pacing.host_start = now;
         }
         self.wait = None;
-        self.start = Some((count, host.now()));
+        pacing.burst_start = retired;
         Poll::Ready(self.burst)
     }
 }
