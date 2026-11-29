@@ -5,10 +5,13 @@ use futures_lite::future::{or, race};
 use relocade_frontend::display::DisplayRenderer;
 use relocade_renderer::Renderer;
 use std::{
-    future::pending,
+    future::{pending, poll_fn, Future},
+    pin::pin,
     sync::{Arc, Mutex},
 };
 use winit::dpi::PhysicalSize;
+
+const MAX_READY_EVENTS_PER_TURN: usize = 32;
 
 pub(super) async fn run<D: DisplayRenderer>(
     setup: SurfaceSetup,
@@ -41,10 +44,15 @@ async fn run_display<D: DisplayRenderer>(
     notify_redraw_needed();
     let mut service_closed = false;
     let mut recovery_allowed = true;
+    let mut ready_events = 0;
+    let mut yield_to_host = crate::platform::graphics::host_yield();
     loop {
-        // Give cancellation, GPU callbacks and the worker event loop a turn
-        // even when backend work or redraw requests are continuously ready.
-        crate::platform::graphics::yield_to_host().await;
+        // An input wait already gives the worker back to its executor. Only a
+        // continuous burst needs an explicit turn for shutdown and GPU callbacks.
+        if ready_events == MAX_READY_EVENTS_PER_TURN {
+            yield_to_host().await;
+            ready_events = 0;
+        }
         let event = or(
             async {
                 Event::Failure(
@@ -62,8 +70,19 @@ async fn run_display<D: DisplayRenderer>(
                 },
                 async { Event::Redraw(requests.recv().await.ok()) },
             ),
-        )
-        .await;
+        );
+        let event = {
+            let mut event = pin!(event);
+            poll_fn(|cx| {
+                let result = event.as_mut().poll(cx);
+                if result.is_pending() {
+                    ready_events = 0;
+                }
+                result
+            })
+            .await
+        };
+        ready_events += 1;
         let failure_reason = match event {
             Event::Serviced(Some(changed)) => {
                 if changed {
