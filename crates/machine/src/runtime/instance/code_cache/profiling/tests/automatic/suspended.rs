@@ -19,10 +19,9 @@ fn pointer(offset: u16) -> FarPointer {
 
 fn submit_hot_function(cpu: &mut Cpu, target: u32) {
     let code = &mut cpu.instance.code;
-    code.profiling.hotness.record(CallCount {
-        target,
-        count: 4096,
-    });
+    code.profiling
+        .hotness
+        .record(CallCount { target, count: 256 });
     code.submit_hot_functions();
 }
 

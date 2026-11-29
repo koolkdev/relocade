@@ -3,8 +3,8 @@
 use relocade_x86::CallCount;
 use std::{cmp::Reverse, collections::HashMap};
 
-const HOT_CALLS: u64 = 1024;
-const FORCE_CALLS: u64 = 4096;
+const HOT_CALLS: u64 = 64;
+const FORCE_CALLS: u64 = 256;
 const MIN_FUNCTIONS: usize = 64;
 const MAX_FUNCTIONS: usize = 128;
 

@@ -10,7 +10,7 @@ fn ordinary_batches_wait_for_sixty_four_eligible_functions() {
     let mut hotness = Hotness::default();
     hotness.record(CallCount {
         target: 1,
-        count: 1023,
+        count: 63,
     });
     assert!(hotness.take_batch(|_| false).is_empty());
     hotness.record(CallCount {
@@ -19,29 +19,26 @@ fn ordinary_batches_wait_for_sixty_four_eligible_functions() {
     });
     assert!(hotness.take_batch(|_| false).is_empty());
     for target in 2..=63 {
-        hotness.record(CallCount {
-            target,
-            count: 1024,
-        });
+        hotness.record(CallCount { target, count: 64 });
     }
     assert!(hotness.take_batch(|_| false).is_empty());
     hotness.record(CallCount {
         target: 64,
-        count: 1024,
+        count: 64,
     });
     assert_eq!(hotness.take_batch(|_| false), (1..=64).collect::<Vec<_>>());
     hotness.record(CallCount {
         target: 2,
-        count: 10000,
+        count: 10_000,
     });
     assert!(hotness.take_batch(|_| false).is_empty());
-    assert_eq!(hotness.count(2), 11024);
+    assert_eq!(hotness.count(2), 10_064);
 }
 
 #[test]
 fn a_hot_function_forces_a_small_batch_with_other_eligible_candidates() {
     let mut hotness = Hotness::default();
-    for (target, count) in [(1, 4095), (2, 1024), (3, 1023)] {
+    for (target, count) in [(1, 255), (2, 64), (3, 63)] {
         hotness.record(CallCount { target, count });
     }
     assert!(hotness.take_batch(|_| false).is_empty());
@@ -58,7 +55,7 @@ fn a_hot_function_forces_a_small_batch_with_other_eligible_candidates() {
     ]);
     hotness.record(CallCount {
         target: 2,
-        count: 4096,
+        count: 256,
     });
     assert_eq!(hotness.take_batch(|_| false), [2]);
 }
@@ -69,7 +66,7 @@ fn batches_keep_the_hottest_128_and_retain_excess_candidates() {
     for target in 0..129 {
         hotness.record(CallCount {
             target,
-            count: 1024 + target,
+            count: 64 + target,
         });
     }
     let batch = hotness.take_batch(|_| false);
@@ -77,7 +74,7 @@ fn batches_keep_the_hottest_128_and_retain_excess_candidates() {
     assert!(hotness.take_batch(|_| false).is_empty());
     hotness.record(CallCount {
         target: 0,
-        count: 3072,
+        count: 192,
     });
     assert_eq!(hotness.take_batch(|_| false), [0]);
 }
@@ -86,19 +83,16 @@ fn batches_keep_the_hottest_128_and_retain_excess_candidates() {
 fn resolved_candidates_do_not_satisfy_the_minimum_or_force_a_batch() {
     let mut hotness = Hotness::default();
     for target in 0..64 {
-        hotness.record(CallCount {
-            target,
-            count: 1024,
-        });
+        hotness.record(CallCount { target, count: 64 });
     }
     hotness.record(CallCount {
         target: 0,
-        count: 3072,
+        count: 192,
     });
     assert!(hotness.take_batch(|key| key == 0).is_empty());
     hotness.record(CallCount {
         target: 64,
-        count: 1024,
+        count: 64,
     });
     assert_eq!(hotness.take_batch(|_| false), (1..=64).collect::<Vec<_>>());
 }
