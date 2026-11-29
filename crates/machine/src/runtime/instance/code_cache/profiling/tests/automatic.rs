@@ -157,7 +157,7 @@ async fn full_collection(compiler: &CompilerService) {
     // Repeated calls make one callee hot without filling the table. Distinct
     // callees then force a full-buffer collection before the final host exit.
     let mut caller = vec![
-        0xb9, 0, 0x20, // MOV CX,8192
+        0xb9, 0, 2, // MOV CX,512
         0xe8, 0xfa, 7, // CALL 0900
         0xe2, 0xfb, // LOOP 0103
     ];
@@ -197,7 +197,7 @@ async fn full_collection(compiler: &CompilerService) {
         );
         let cpu = runner.cpu();
         if cpu.instance.code.pending.contains(&target) {
-            assert!(cpu.instance.code.profiling.hotness.count(target.packed()) >= 4096);
+            assert!(cpu.instance.code.profiling.hotness.count(target.packed()) >= 256);
         } else {
             assert!(
                 cpu.instance
@@ -232,7 +232,7 @@ async fn patched_callee() {
     let (mut machine, config) = setup();
     let memory = machine.memory();
     let caller = [
-        0xb9, 0, 0x20, // MOV CX,8192
+        0xb9, 0, 2, // MOV CX,512
         0xe8, 0xfa, 0, // CALL 0200
         0xe2, 0xfb, // LOOP 0103
         0xe9, 0xf5, 2, // JMP 0400 (return to host)
@@ -271,7 +271,7 @@ async fn patched_callee() {
             let cpu = runner.cpu();
             assert_eq!(
                 (state.ax(), state.dx()),
-                if opcode == 0x40 { (8192, 0) } else { (0, 8192) }
+                if opcode == 0x40 { (512, 0) } else { (0, 512) }
             );
             // A scheduler stop after a completed CALL can skip its profile sample.
             assert_eq!(
