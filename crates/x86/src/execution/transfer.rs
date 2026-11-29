@@ -17,6 +17,7 @@ pub(super) enum Transfer {
         link: Option<CallLink>,
         use_call_dispatch: Val<I1>,
     },
+    Interrupt,
     Return,
     Dispatch,
 }
@@ -53,14 +54,9 @@ impl ExecutionBuilder<'_, '_> {
                 if let Some(link) = link {
                     return link.enter(self.body);
                 }
-                // Checkpoint exits skip the resolver, so profiling here can miss
-                // a completed call. Hotness counts are intentionally approximate.
-                let (slot, can_continue) = self.runtime.resolve_call(&mut self.body)?;
-                self.body.if_(can_continue.eq(false), |body| {
-                    body.return_(crate::ExecutionExitValues::call_profile_full())
-                })?;
-                self.runtime.enter(self.body, slot)
+                self.runtime.dispatch_profiled(self.body)
             }
+            Transfer::Interrupt => self.runtime.dispatch_profiled(self.body),
             Transfer::Return | Transfer::Dispatch => self.runtime.dispatch(self.body),
         }
     }

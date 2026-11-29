@@ -52,8 +52,8 @@ pub enum ExecutionExit {
     /// HLT completed. IP names its successor; retain the halt until an eligible
     /// interrupt is accepted. Ordinary host notifications do not resume the guest.
     Halted,
-    /// A continuing call exhausted the bounded observation batch. Drain it
-    /// before resuming at the published callee; the call must not be replayed.
+    /// A call or software interrupt filled the observation batch. Drain it
+    /// before resuming at the published destination with its frame in place.
     CallProfileFull,
 }
 

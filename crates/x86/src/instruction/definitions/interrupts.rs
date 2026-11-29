@@ -27,10 +27,8 @@ fn interrupt(
     _condition: Option<Condition>,
     fallthrough: Val<I32>,
 ) -> Result<Val<I32>, BuildError> {
-    let real = execution.real_mode()?;
-    execution.unsupported_if(real.eq(false))?;
     let vector = vector.read(execution)?;
-    execution.enter_interrupt(vector, fallthrough)
+    execution.software_interrupt(vector, fallthrough)
 }
 
 fn overflow_interrupt(
@@ -40,7 +38,5 @@ fn overflow_interrupt(
 ) -> Result<Val<I32>, BuildError> {
     let overflow = execution.read_flag(Flag::OF)?;
     execution.dispatch_if(overflow.eq(false), fallthrough.clone())?;
-    let real = execution.real_mode()?;
-    execution.unsupported_if(real.eq(false))?;
-    execution.enter_interrupt((ExceptionVector::Overflow as u32).into(), fallthrough)
+    execution.software_interrupt((ExceptionVector::Overflow as u32).into(), fallthrough)
 }

@@ -1,3 +1,5 @@
+mod interrupts;
+
 use relocade_wasm_runtime::{WasmBackend, WasmCompiler};
 
 use super::{collected_count, merged_count};
