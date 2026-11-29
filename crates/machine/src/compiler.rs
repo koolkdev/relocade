@@ -85,7 +85,8 @@ async fn compile(
         let address = block.address();
         let cs = code_segment(address);
         if !reader.is_excluded(cs.base + address.eip(), block.byte_len()) {
-            compiled.push(block);
+            // A checkpoint can return to CPU dispatch at any compiled block start.
+            compiled.push(block.with_exported_entry());
         } else if block.is_exported() {
             if let Ok(offset) = u16::try_from(address.eip()) {
                 interpreted.push(FarPointer {

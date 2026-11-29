@@ -79,9 +79,12 @@ The runtime can queue several requests and receive their results as it runs.
 `FunctionRequest` supplies an entry CS:IP and its discovery limits. The machine
 uses the entries as roots and follows branches and call continuations. Entries
 in the same code segment and decode width can share blocks. Request a callee
-by including its entry. Installing the result publishes the compiled function
-entries and post-call continuations to CPU dispatch. Other blocks stay inside
-the module. Its source registration covers the bytes of every compiled block.
+by including its entry. A compiled block transfer checks for a pending interrupt
+or an exhausted instruction budget after saving its destination. The machine
+publishes every compiled block start so CPU dispatch can resume at that address,
+including either outcome of a conditional branch. Uninterrupted local branches
+still jump directly to their compiled targets. Source registration covers the
+bytes of every compiled block.
 
 The worker's code reader copies mapped RAM/ROM directly from shared backing,
 including A20 aliases. It shares address resolution with ordinary memory views
@@ -99,9 +102,9 @@ count at most once for that byte. An unchanged value does not count.
 The worker omits a decoded block if its instruction span contains a blacklisted
 byte, including through a different CS:IP or an A20 alias. Other blocks stay
 eligible. `CompiledCode::bindings()` gives the destination of each public
-CS:IP, either a named Wasm export or the interpreter. A private
-block has no CPU binding. A jump to an omitted private block uses ordinary
-dispatch.
+CS:IP, either a named Wasm export or the interpreter. Excluded requested
+entries and post-call continuations get interpreter bindings. For other
+excluded blocks, ordinary dispatch resolves the saved address.
 
 Explicit installation can replace an existing entry with a Wasm export.
 Automatic installation fills only vacant entries, preserving hooks and exports

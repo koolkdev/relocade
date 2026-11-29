@@ -114,14 +114,10 @@ async fn automatic() {
                         );
                     }
                     if partial {
-                        // The RET after JNZ is an internal fallthrough.
-                        assert!(!runner
-                            .cpu()
-                            .instance
-                            .code
-                            .installed()
-                            .dispatch
-                            .contains(0x205));
+                        // A checkpoint can resume at the RET after JNZ.
+                        let dispatch = &runner.cpu().instance.code.installed().dispatch;
+                        assert!(dispatch.contains(0x205));
+                        assert!(!dispatch.contains(0x220));
                         assert_eq!(runner.cpu().compiled_modules_at(0x205).count(), 1);
                     }
                     assert_eq!(runner.cpu().compiled_modules_at(0x220).count(), 0);

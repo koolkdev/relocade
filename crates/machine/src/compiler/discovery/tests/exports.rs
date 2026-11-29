@@ -1,6 +1,6 @@
 use super::*;
 
-fn exports(blocks: &[DecodedBlock]) -> Vec<u32> {
+fn external_entries(blocks: &[DecodedBlock]) -> Vec<u32> {
     blocks
         .iter()
         .filter(|block| block.is_exported())
@@ -9,7 +9,7 @@ fn exports(blocks: &[DecodedBlock]) -> Vec<u32> {
 }
 
 #[test]
-fn straight_line_splits_continue_discovery_and_stay_private() {
+fn straight_line_splits_have_one_external_entry() {
     let code = [0xb8, 1, 0, 0, 0, 0x90, 0x90, 0x90, 0xc3];
     let blocks = discover(
         SegmentProfile::Flat32.into(),
@@ -22,11 +22,11 @@ fn straight_line_splits_continue_discovery_and_stay_private() {
     )
     .unwrap();
     assert_eq!(spans(&blocks), [(0x1000, 6), (0x1006, 2), (0x1008, 1)]);
-    assert_eq!(exports(&blocks), [START]);
+    assert_eq!(external_entries(&blocks), [START]);
 }
 
 #[test]
-fn branches_stay_private_and_near_calls_export_their_continuations() {
+fn near_call_continuations_are_external_entries() {
     let root = address(START);
     let code = [
         0x90, 0x90, 0x75, 0xfd, // NOP; loop at the second NOP
@@ -54,7 +54,7 @@ fn branches_stay_private_and_near_calls_export_their_continuations() {
             (0x100b, 1)
         ]
     );
-    assert_eq!(exports(&blocks), [0x1000, 0x1009, 0x100b]);
+    assert_eq!(external_entries(&blocks), [0x1000, 0x1009, 0x100b]);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn unreadable_and_unsupported_call_continuations_have_no_export() {
         )
         .unwrap();
         assert_eq!(spans(&blocks), [(START, 2)]);
-        assert_eq!(exports(&blocks), [START]);
+        assert_eq!(external_entries(&blocks), [START]);
     }
 }
 
@@ -91,16 +91,16 @@ fn real_mode_far_calls_export_their_continuations_protected_far_calls_stop() {
         let next = START + call.len() as u32;
         if profile == ExecutionProfile::Real16 {
             assert_eq!(spans(&blocks), [(START, call.len()), (next, 2)]);
-            assert_eq!(exports(&blocks), [START, next]);
+            assert_eq!(external_entries(&blocks), [START, next]);
         } else {
             assert_eq!(spans(&blocks), [(START, call.len())]);
-            assert_eq!(exports(&blocks), [START]);
+            assert_eq!(external_entries(&blocks), [START]);
         }
     }
 }
 
 #[test]
-fn requesting_an_internal_instruction_promotes_it_to_a_cpu_entry() {
+fn requesting_an_internal_instruction_makes_it_an_external_entry() {
     let root = address(0x100);
     let second = address(0x110);
     let tail = address(0x120);
@@ -122,5 +122,5 @@ fn requesting_an_internal_instruction_promotes_it_to_a_cpu_entry() {
         spans(&blocks),
         [(0x100, 2), (0x110, 2), (0x120, 1), (0x121, 2)]
     );
-    assert_eq!(exports(&blocks), [0x100, 0x110, 0x121]);
+    assert_eq!(external_entries(&blocks), [0x100, 0x110, 0x121]);
 }
