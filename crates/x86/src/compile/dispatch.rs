@@ -38,8 +38,8 @@ impl Dispatch {
 impl Compiler {
     /// Compiles lookup of packed Real16 CS:IP entries. Hooks, compiled blocks and
     /// rejected candidates share one map. Protected execution goes directly to the
-    /// interpreter. Real-mode misses enter the interpreter and unresolved calls with
-    /// a 16-bit IP also contribute to profiling.
+    /// interpreter. Real-mode misses enter the interpreter. Calls and software
+    /// interrupts reaching an unresolved 16-bit IP also contribute to profiling.
     ///
     /// # Panics
     /// Panics for a dispatcher target other than Real16.

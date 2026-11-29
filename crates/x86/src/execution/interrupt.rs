@@ -1,6 +1,6 @@
 //! Real-mode entry shared by software INT, faults and acknowledged external requests.
 
-use super::{stack::StackAccess, CodeTarget, ExecutionBuilder};
+use super::{stack::StackAccess, transfer::Transfer, CodeTarget, ExecutionBuilder};
 use crate::{
     flags::{image, Flag},
     memory::{Access, Intent},
@@ -123,8 +123,20 @@ impl ExecutionBuilder<'_, '_> {
         })
     }
 
+    pub(crate) fn software_interrupt(
+        &mut self,
+        vector: Val<I8>,
+        fallthrough: Val<I32>,
+    ) -> Result<Val<I32>, BuildError> {
+        let real = self.real_mode()?;
+        self.unsupported_if(real.eq(false))?;
+        let target = self.enter_interrupt(vector, fallthrough)?;
+        self.transfer = Transfer::Interrupt;
+        Ok(target)
+    }
+
     /// Software INT supplies its fallthrough; external entry saves the current IP.
-    pub(crate) fn enter_interrupt(
+    fn enter_interrupt(
         &mut self,
         vector: Val<I8>,
         return_ip: Val<I32>,

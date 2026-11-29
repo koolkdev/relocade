@@ -1,7 +1,7 @@
 use super::collected_count;
 use crate::{
-    CompilerService, CpuConfig, ExecutionWorker, FarPointer, Hook, Instant, Machine, MachineConfig,
-    Runner, SessionConfig,
+    real_mode_interrupt::write_vector, CompilerService, CpuConfig, ExecutionWorker, FarPointer,
+    Hook, Instant, Machine, MachineConfig, Runner, SessionConfig,
 };
 use futures_util::future::Either;
 use relocade_x86::{
@@ -61,7 +61,7 @@ async fn automatic() {
             .write(
                 0x100,
                 if partial {
-                    &[0xe8, 0xfd, 0, 0xe8, 0xfa, 1, 0xeb, 0xf8] // CALL 0200; CALL 0300; JMP 0100
+                    &[0xe8, 0xfd, 0, 0xcd, 0x21, 0xeb, 0xf9] // CALL 0200; INT 21h; JMP 0100
                 } else {
                     &[0xe8, 0xfd, 0, 0xeb, 0xfb] // CALL 0200; JMP 0100
                 },
@@ -74,7 +74,12 @@ async fn automatic() {
         };
         machine.memory().view().write(0x200, callee).unwrap();
         machine.memory().view().write(0x220, &[0xf1]).unwrap();
-        machine.memory().view().write(0x300, &[0x42, 0xc3]).unwrap(); // INC DX; RET
+        write_vector(
+            &mut machine.memory().view(),
+            0x21,
+            FarPointer::from_packed(0x300),
+        );
+        machine.memory().view().write(0x300, &[0x42, 0xcf]).unwrap(); // INC DX; IRET
         let cpu = machine.create_cpu(config, Some(&compiler)).unwrap();
         let result = ExecutionWorker::spawn(cpu, SessionConfig::host(), async move |mut runner| {
             runner.cpu().cpu_state().set_sp(0x800);

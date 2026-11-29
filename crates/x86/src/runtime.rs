@@ -3,7 +3,7 @@
 mod ports;
 mod segments;
 
-use relocade_compiler::{BlockBuilder, BuildError, Func, Program, Table, TypedFunc, Val, I1, I32};
+use relocade_compiler::{BlockBuilder, BuildError, Func, Program, Table, TypedFunc};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Runtime {
@@ -33,14 +33,13 @@ impl Runtime {
         body.tail_call(self.dispatch, &[])
     }
 
-    pub(crate) fn resolve_call(
-        self,
-        body: &mut BlockBuilder<'_>,
-    ) -> Result<(Val<I32>, Val<I1>), BuildError> {
-        self.resolve_call.call(body, ())
-    }
-
-    pub(crate) fn enter(self, body: BlockBuilder<'_>, slot: Val<I32>) -> Result<(), BuildError> {
+    /// Records a Real16 lookup miss at the published destination. A checkpoint
+    /// can stop a completed CALL or software INT before it contributes a sample.
+    pub(crate) fn dispatch_profiled(self, mut body: BlockBuilder<'_>) -> Result<(), BuildError> {
+        let (slot, can_continue) = self.resolve_call.call(&mut body, ())?;
+        body.if_(can_continue.eq(false), |body| {
+            body.return_(crate::ExecutionExitValues::call_profile_full())
+        })?;
         body.tail_call_indirect(self.functions, slot, &[])
     }
 

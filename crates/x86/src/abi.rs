@@ -50,10 +50,10 @@ pub const EXECUTION_FUNCTIONS: Table<ExecutionSignature> =
     Table::new("relocade", "executionFunctions", 2);
 
 pub const DISPATCH: Function<ExecutionSignature> = Function::new("relocade", "dispatch");
-/// Resolves a completed call once. Only Real16 records unresolved callees, using
-/// packed 16:16 CS:IP keys; protected-mode calls resolve without profiling.
+/// Resolves the destination of a completed call or software interrupt.
+/// Real16 records lookup misses by packed 16:16 CS:IP.
 /// Published CPU state must remain compatible with the dispatcher's profile.
-/// Check execution controls before resolving; stopped calls are not profiled.
+/// Check execution controls before resolving. A stopped transfer skips profiling.
 /// Returns the callable slot and whether recording can continue without draining.
 pub const RESOLVE_CALL: Function<ResolveCallSignature> = Function::new("relocade", "resolveCall");
 pub const INTERPRET: Function<ExecutionSignature> = Function::new("relocade", "interpret");
