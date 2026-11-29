@@ -62,6 +62,12 @@ impl DecodedBlock {
         self.exported
     }
 
+    /// Makes this block callable through CPU dispatch as well as local jumps.
+    pub fn with_exported_entry(mut self) -> Self {
+        self.exported = true;
+        self
+    }
+
     fn empty(address: CodeAddress, code_default_size: SegmentDefaultSize, exported: bool) -> Self {
         Self {
             address,

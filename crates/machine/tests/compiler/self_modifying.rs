@@ -180,7 +180,8 @@ async fn patch_jump_target(service: &relocade_machine::CompilerService) {
         }
         exports.sort_unstable();
         assert_eq!(exports, [0x100, 0x104]);
-        // The private JMP target at 0000:0108 covers the same bytes as the requested alias.
+        // Both the JMP target and its requested alias cover the excluded byte.
+        // Only the requested alias needs an interpreter binding.
         assert_eq!(interpreted, [alias]);
 
         runner

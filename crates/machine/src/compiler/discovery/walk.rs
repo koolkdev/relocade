@@ -1,4 +1,4 @@
-//! Reachable instructions, block boundaries and public entries within one decode view.
+//! Reachable instructions, block boundaries and external entries within one decode view.
 
 use super::{DiscoveryError, DiscoveryLimits};
 use crate::Result;
@@ -14,7 +14,8 @@ pub(super) struct CodeView {
     target: ExecutionTarget,
     instructions: BTreeMap<u32, SnapshotInstruction>,
     boundaries: BTreeSet<u32>,
-    exports: BTreeSet<u32>,
+    // Roots and return addresses need a dispatch binding even when their blocks are excluded.
+    external_entries: BTreeSet<u32>,
 }
 
 impl CodeView {
@@ -29,7 +30,7 @@ impl CodeView {
             target,
             instructions: BTreeMap::new(),
             boundaries: BTreeSet::new(),
-            exports: BTreeSet::new(),
+            external_entries: BTreeSet::new(),
         }
     }
 
@@ -46,7 +47,7 @@ impl CodeView {
         }
         let mut pending = VecDeque::from([start]);
         let mut entries = BTreeSet::from([start]);
-        let mut exports = vec![start];
+        let mut external_entries = vec![start];
         // Stage this root so an over-budget path cannot split an accepted block.
         let mut decoded = BTreeMap::<u32, SnapshotInstruction>::new();
         let mut window = Window::default();
@@ -115,7 +116,7 @@ impl CodeView {
                     InstructionFlow::NearCall { return_eip }
                     | InstructionFlow::FarCall { return_eip } => {
                         // RET dispatches using the offset actually popped from the guest stack.
-                        exports.push(return_eip);
+                        external_entries.push(return_eip);
                         enqueue(return_eip, &mut entries, &mut pending);
                     }
                 }
@@ -134,7 +135,7 @@ impl CodeView {
             }
         }
         if !decoded.is_empty() || self.instructions.contains_key(&start) {
-            self.exports.extend(exports);
+            self.external_entries.extend(external_entries);
             self.boundaries.extend(entries);
             self.instructions.extend(decoded);
         }
@@ -156,7 +157,7 @@ impl CodeView {
             let mut block = DecodedBlock::new(
                 self.origin.with_eip(start),
                 first,
-                self.exports.contains(&start),
+                self.external_entries.contains(&start),
             )?;
             while let Some(instruction) = next.and_then(|eip| self.instructions.remove(&eip)) {
                 next = next_in_block(&instruction);

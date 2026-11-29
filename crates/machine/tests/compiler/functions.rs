@@ -49,25 +49,16 @@ async fn execute_branches(compiler: &relocade_machine::CompilerService) {
         compiler
             .request_functions(
                 target,
-                [0, 3]
-                    .map(|offset| FunctionRequest {
-                        entry: FarPointer {
-                            segment: 0x10,
-                            offset,
-                        },
-                        limits: DiscoveryLimits::default(),
-                    })
-                    .into(),
+                vec![FunctionRequest {
+                    entry: FarPointer {
+                        segment: 0x10,
+                        offset: 0,
+                    },
+                    limits: DiscoveryLimits::default(),
+                }],
             )
             .unwrap();
         let code = compiler.recv().await.unwrap().unwrap();
-        assert_eq!(
-            code.blocks()
-                .iter()
-                .map(|b| (b.address.eip(), b.byte_len))
-                .collect::<Vec<_>>(),
-            [(0, 3), (3, 3), (9, 5)]
-        );
         let exit = runner.cpu().exit_handle();
         let root_exit = exit.clone();
         let memory = runner.cpu().memory();
@@ -82,13 +73,15 @@ async fn execute_branches(compiler: &relocade_machine::CompilerService) {
                     let _keep_alive = &cleanup;
                     root_exit.request();
                 }),
+                Hook::host(0x0010_0003, async || panic!("missed compiled loop target")),
+                Hook::host(0x0010_0006, async || panic!("missed compiled fallthrough")),
                 Hook::host(0x0010_0020, async move || exit.request()),
             ])
             .await
             .unwrap();
 
-        // The CALL at IP 0006 is internal to the module. Changing its displacement
-        // through the A20 alias must reject the reply and preserve the root hook.
+        // Changing the CALL displacement through the A20 alias must reject the reply
+        // and preserve the root hook.
         memory.view().write_u8(0x10_0107, 8).unwrap();
         assert!(matches!(
             code.install(runner.cpu()),
@@ -106,16 +99,31 @@ async fn execute_branches(compiler: &relocade_machine::CompilerService) {
         memory.view().write_u8(0x10e, 0x90).unwrap();
         code.install(runner.cpu()).unwrap();
         assert_eq!(memory.view().read_u8(0x300).unwrap(), 0xff);
+        let state = runner.cpu().cpu_state();
+        // Resume through CPU dispatch at the loop header, then on both outcomes of JNZ.
+        for next_ip in [3, 3, 6] {
+            assert_eq!(
+                support::checkpoint(runner.cpu()).await,
+                ExecutionExit::Interrupted
+            );
+            assert_eq!(state.eip(), next_ip);
+        }
         assert_eq!(
             runner.run_cpu().await,
             ExecutionExit::Host(HostExit::Return)
         );
-        let state = runner.cpu().cpu_state();
         assert_eq!(state.ax(), 42);
         assert_eq!(state.cx(), 0);
         assert_eq!(state.dx(), 1);
         assert_eq!(state.sp(), 0x800);
         assert_eq!(state.instruction_count(), 10);
+        assert_eq!(
+            code.blocks()
+                .iter()
+                .map(|b| (b.address.eip(), b.byte_len))
+                .collect::<Vec<_>>(),
+            [(0, 3), (3, 3), (6, 3), (9, 5)]
+        );
     })
     .join()
     .await;
@@ -330,13 +338,13 @@ async fn real_mode_aliases_keep_separate_entries_and_hooks() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn discovered_blocks_run_branches_and_an_interpreted_callee() {
+fn discovered_branches_resume_in_compiled_code_and_call_an_interpreted_callee() {
     pollster::block_on(compilation::run(execute_branches));
 }
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen_test::wasm_bindgen_test]
-async fn discovered_blocks_run_branches_and_an_interpreted_callee() {
+async fn discovered_branches_resume_in_compiled_code_and_call_an_interpreted_callee() {
     compilation::run(execute_branches).await;
 }
 
