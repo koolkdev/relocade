@@ -247,8 +247,9 @@ redraw control and the worker lifetime. `request_close()` signals shutdown;
 The wait can be cancelled and resumed without releasing the worker. Keep the owner
 alive and poll completion through shutdown before dropping it and the window.
 Dropping it early can terminate a browser worker before Rust destructors run.
-Browser work yields to the event loop so continuously ready updates cannot starve
-WebGPU callbacks; this does not generate redraw demand.
+The graphics worker waits for backend activity or redraw requests. In the browser,
+a sustained burst of ready work posts a message back to the worker so WebGPU
+callbacks can run.
 
 The worker handles backend activity, redraw requests and GPU failures in one loop.
 Drawing one frame reports whether presentation was requested, skipped or should

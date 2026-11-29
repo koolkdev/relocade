@@ -51,8 +51,17 @@ impl Post for SurfaceSetup {
     }
 }
 
-/// Gives the browser worker's event loop a turn to dispatch WebGPU events.
-pub(crate) async fn yield_to_host() {
-    // A timer resumes through a browser task; a self-wake can stay in microtasks.
-    futures_timer::Delay::new(std::time::Duration::ZERO).await;
+/// A message to this worker resumes it in a browser task, allowing WebGPU callbacks to run.
+pub(crate) fn host_yield() -> impl AsyncFnMut() {
+    let mut channel = None;
+    async move || {
+        let (sender, receiver) = channel.get_or_insert_with(|| {
+            relocade_workers::channel().expect("create the graphics worker's message channel")
+        });
+        sender.send(()).expect("graphics worker owns the receiver");
+        assert!(
+            matches!(receiver.recv().await, Some(Ok(()))),
+            "graphics worker must receive its own message"
+        );
+    }
 }
