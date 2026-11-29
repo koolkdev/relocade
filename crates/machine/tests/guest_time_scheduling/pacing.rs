@@ -304,31 +304,39 @@ async fn busy_bursts() {
                 runner.run_cpu_until(stopped).await,
                 Either::Right(Ok(()))
             ));
-            assert_eq!(runner.clock().now().ticks(), 8);
+            assert_eq!(runner.clock().now().ticks(), 32);
             assert_eq!(
                 runner
                     .clock()
                     .duration_between(Timestamp::from_ticks(0), runner.clock().now()),
-                Duration::from_micros(800)
+                Duration::from_micros(3200)
             );
             runner.cpu().cpu_state().instruction_count()
         },
     );
-    // At 750 instructions/s, four retired instructions cross the first 4 ms
-    // boundary. The host wait includes that overshoot.
+    // Each burst retires four instructions including block overshoot. At 750
+    // instructions/s their cumulative deadlines are ceil(n * 4 s / 750).
+    for (scheduled, wake) in [
+        (5_333_334, 6_333_334),
+        (10_666_667, 11_666_667),
+        // At exactly 20 ms late the CPU can catch up to 28 instructions.
+        (16_000_000, 36_000_000),
+        // One nanosecond more discards the lag at 28 instructions.
+        (37_333_334, 57_333_335),
+    ] {
+        assert_eq!(
+            armed.next().await,
+            Some(host_time.at(Duration::from_nanos(scheduled)))
+        );
+        host.advance_to(host_time.at(Duration::from_nanos(wake)));
+    }
+    // Four more instructions take 5,333,334 ns from the new origin.
     assert_eq!(
         armed.next().await,
-        Some(host_time.at(Duration::from_nanos(5_333_334)))
-    );
-    host.advance_by(Duration::from_millis(9));
-    // A late wake starts a fresh burst; each four-instruction block pair is charged
-    // at the host limit, independently of the nominal 10,000 Hz guest clock.
-    assert_eq!(
-        armed.next().await,
-        Some(host_time.at(Duration::from_nanos(14_333_334)))
+        Some(host_time.at(Duration::from_nanos(62_666_669)))
     );
     stop.send(()).unwrap();
-    assert_eq!(worker.join().await.unwrap(), Some(8));
+    assert_eq!(worker.join().await.unwrap(), Some(32));
     assert_eq!(host.next_deadline(), None);
     machine.shutdown().await.unwrap();
 }

@@ -194,8 +194,11 @@ execution returns to Rust.
 ### CPU limits and idle device deadlines
 
 The CPU limit accounts for retired instructions. It lets guest execution proceed
-in short bursts and waits for the corresponding absolute host time before
-allowing more instructions. Rust services, device tasks and cancellation can run
+in short bursts. It calculates host deadlines from the total instructions
+retired since pacing started. A late timer shortens the following wait so a
+busy CPU can sustain the configured rate. When the CPU falls more than 20 ms
+behind, pacing restarts at the current host time and instruction count.
+Rust services, device tasks and cancellation can run
 while CPU entry is waiting. The limit belongs to the session, so stopping and
 resuming a CPU run preserves the remaining allowance.
 
