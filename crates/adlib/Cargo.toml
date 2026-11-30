@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 relocade-frontend = { path = "../frontend", features = ["audio"] }
-nuked-opl3 = { version = "=0.1.0", default-features = false }
+nuked-opl3 = { path = "../../vendor/nuked-opl3", default-features = false }
 relocade-machine = { path = "../machine" }
 
 [dev-dependencies]
