@@ -2,6 +2,7 @@
 //
 // Copyright (C) 2013-2020 Nuke.YKT
 // Copyright (C) 2026 Tony Gies (Rust port)
+// Modified for Relocade on 2026-11-30 to skip operators during OPL2 reset silence.
 //
 // This file is free software: you can redistribute it and/or modify
 // it under the terms of the GNU Lesser General Public License as
@@ -233,6 +234,7 @@ struct WriteBuf {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Chip {
+    reset_silence: bool,
     channels: [Channel; 18],
     slots: [Slot; 36],
     outputs: [i16; 74],
@@ -275,6 +277,7 @@ pub(crate) struct Chip {
 impl Default for Chip {
     fn default() -> Self {
         Self {
+            reset_silence: true,
             channels: [Channel::default(); 18],
             slots: [Slot::default(); 36],
             outputs: [0; 74],
@@ -402,7 +405,11 @@ impl Chip {
             self.noise = ((f9_17 >> 4) & 0x1f) | (f18_22 << 5) | (f23_31 << 10) | (f32_35 << 19);
         }
 
-        if CHANNEL_SAMPLE_DELAY {
+        if self.reset_silence {
+            // All operators are fully attenuated at phase zero. The noise,
+            // modulation and envelope clocks still tick, as do buffered writes.
+            buf4[..4].fill(0);
+        } else if CHANNEL_SAMPLE_DELAY {
             for slot in 0..15 {
                 self.process_slot(slot);
             }
@@ -518,6 +525,16 @@ impl Chip {
     pub(crate) fn write_reg(&mut self, reg: u16, value: u8) {
         let high = ((reg >> 8) & 0x01) as usize;
         let regm = (reg & 0xff) as u8;
+
+        // Even an unkeyed operator can output -1 once its phase starts moving.
+        // Only reset can establish this guarantee again.
+        self.reset_silence &= match reg & 0x1ff {
+            0xa0..=0xa8 => value == 0,        // Low F-number bits.
+            0xb0..=0xb8 => value & 0x23 == 0, // High F-number bits and key-on.
+            0xbd => value & 0x20 == 0,        // Rhythm mode.
+            0x100..=0x1ff => false,           // OPL3 register bank.
+            _ => true,
+        };
 
         match regm & 0xf0 {
             0x00 => {

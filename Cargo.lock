@@ -1618,6 +1618,12 @@ name = "nuked-opl3"
 version = "0.1.0"
 
 [[package]]
+name = "nuked-opl3"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe763ce652db623a34372b1628588faaee86af83195175acee070d92d1fe27b7"
+
+[[package]]
 name = "num-derive"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2381,7 +2387,8 @@ dependencies = [
 name = "relocade-adlib"
 version = "0.0.0"
 dependencies = [
- "nuked-opl3",
+ "nuked-opl3 0.1.0",
+ "nuked-opl3 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "relocade-clock-test-support",
  "relocade-frontend",
  "relocade-machine",

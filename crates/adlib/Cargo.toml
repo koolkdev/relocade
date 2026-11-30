@@ -11,6 +11,7 @@ nuked-opl3 = { path = "../../vendor/nuked-opl3", default-features = false }
 relocade-machine = { path = "../machine" }
 
 [dev-dependencies]
+nuked-opl3-reference = { package = "nuked-opl3", version = "=0.1.0", default-features = false }
 relocade-clock-test-support = { path = "../../tests/clock-support" }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
