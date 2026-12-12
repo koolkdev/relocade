@@ -92,7 +92,10 @@ fn compile_without_protected_width_guarantee(
     compiler: &Compiler,
     snapshot: BlockSnapshot<'_>,
 ) -> CompiledBlocks {
-    let guarantees = EntryGuarantees::new(compiler.target(), None);
+    let guarantees = EntryGuarantees::for_target(crate::EntryAssumptions {
+        code_default_size: None,
+        ..compiler.target().into()
+    });
     BlockModule::with_entry_guarantees(compiler, guarantees)
         .build(&[snapshot])
         .unwrap()

@@ -64,7 +64,7 @@ pub fn build_interpreter(profile: impl Into<ExecutionProfile>) -> Result<Program
     let profile = profile.into();
     build(
         ExecutionTarget::from(profile),
-        EntryGuarantees::for_profile(profile),
+        EntryGuarantees::for_target(profile),
     )
 }
 

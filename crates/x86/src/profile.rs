@@ -1,11 +1,13 @@
 //! Execution mode and assumptions fixed when an entry is compiled.
 
-pub use relocade_x86_profile::{ExecutionProfile, MemoryBackend};
+pub use relocade_x86_profile::{
+    EntryAssumptions, ExecutionMode, ExecutionProfile, MemoryBackend, SegmentAssumptions,
+};
 use std::{mem::offset_of, sync::Arc};
 
 use crate::{
     state::{access::cpu_location, cr0, cr4, StatePattern},
-    CpuModel, CpuState, ExecutionContext, FlagBytes, PrivilegeLevel, SegmentDefaultSize,
+    CpuModel, CpuState, ExecutionContext, FlagBytes, PrivilegeLevel,
 };
 
 macro_rules! require_bits {
@@ -20,27 +22,39 @@ macro_rules! require_bits {
 
 /// Control bits established by the runtime and available to generated code on entry.
 pub(crate) fn control_assumptions(
-    target: ExecutionTarget,
+    entry: EntryAssumptions,
 ) -> impl Iterator<Item = StatePattern> + Clone {
-    let protected = matches!(target.profile, ExecutionProfile::Protected(_));
-    let hosted = protected && target.memory_backend == MemoryBackend::HostPageTable;
     [
-        Some(require_bits!(
-            cr0,
-            cr0::PROTECTION_ENABLE,
-            if protected { cr0::PROTECTION_ENABLE } else { 0 }
-        )),
-        Some(require_bits!(cr4, cr4::TIMESTAMP_DISABLE, 0u32)),
-        Some(require_bits!(flags.bytes.vm, FlagBytes::BOOLEAN_MASK, 0u8)),
-        protected.then(|| {
+        entry.mode.map(|mode| {
+            require_bits!(
+                cr0,
+                cr0::PROTECTION_ENABLE,
+                if mode == ExecutionMode::ProtectedUser {
+                    cr0::PROTECTION_ENABLE
+                } else {
+                    0
+                }
+            )
+        }),
+        entry
+            .cr4_tsd_clear
+            .then(|| require_bits!(cr4, cr4::TIMESTAMP_DISABLE, 0u32)),
+        entry
+            .mode
+            .map(|_| require_bits!(flags.bytes.vm, FlagBytes::BOOLEAN_MASK, 0u8)),
+        (entry.mode == Some(ExecutionMode::ProtectedUser)).then(|| {
             require_bits!(
                 segments.cs.selector,
                 u16::from(PrivilegeLevel::MASK),
                 PrivilegeLevel::Ring3 as u16
             )
         }),
-        hosted.then(|| require_bits!(flags.bytes.if_, FlagBytes::BOOLEAN_MASK, 1u8)),
-        hosted.then(|| require_bits!(flags.bytes.iopl, PrivilegeLevel::MASK, 0u8)),
+        entry.interrupt_flag.map(|enabled| {
+            require_bits!(flags.bytes.if_, FlagBytes::BOOLEAN_MASK, u8::from(enabled))
+        }),
+        entry
+            .iopl
+            .map(|level| require_bits!(flags.bytes.iopl, PrivilegeLevel::MASK, level as u8)),
     ]
     .into_iter()
     .flatten()
@@ -52,34 +66,11 @@ pub(crate) fn control_assumptions(
 pub(crate) struct EntryGuarantees(Arc<[StatePattern]>);
 
 impl EntryGuarantees {
-    pub(crate) fn pc() -> Self {
-        Self(Arc::default())
-    }
-
-    pub(crate) fn for_profile(profile: ExecutionProfile) -> Self {
-        Self::for_target(profile)
-    }
-
-    pub(crate) fn for_target(target: impl Into<ExecutionTarget>) -> Self {
-        let target = target.into();
-        Self::new(
-            target,
-            Some(SegmentDefaultSize::for_profile(target.profile)),
-        )
-    }
-
-    /// Protected entries may leave CS.D live. Canonical real-mode caches always fix it.
-    pub(crate) fn new(
-        target: ExecutionTarget,
-        protected_code_default: Option<SegmentDefaultSize>,
-    ) -> Self {
-        let mut fields: Vec<_> = control_assumptions(target).collect();
+    pub(crate) fn for_target(entry: impl Into<EntryAssumptions>) -> Self {
+        let entry = entry.into();
+        let mut fields: Vec<_> = control_assumptions(entry).collect();
         for segment in crate::Segment::ALL {
-            fields.extend(crate::segment::profile::assumptions(
-                target.profile,
-                segment,
-                protected_code_default,
-            ));
+            fields.extend(crate::segment::profile::assumptions(entry, segment));
         }
         Self(fields.into())
     }
@@ -121,7 +112,7 @@ impl ExecutionTarget {
             return false;
         }
         let offset = offset_of!(ExecutionContext, cpu) + offset;
-        control_assumptions(self).all(|field| field.matches_record(bytes, offset))
+        control_assumptions(self.into()).all(|field| field.matches_record(bytes, offset))
     }
 
     /// Check an entry against the installed target and architectural CPU state.
@@ -138,6 +129,18 @@ impl<P: Into<ExecutionProfile>> From<P> for ExecutionTarget {
     fn from(profile: P) -> Self {
         let profile = profile.into();
         Self::new(profile, MemoryBackend::default_for(profile))
+    }
+}
+
+/// Existing protected targets fix IF and IOPL only on the hosted memory backend.
+impl From<ExecutionTarget> for EntryAssumptions {
+    fn from(target: ExecutionTarget) -> Self {
+        let mut entry = Self::from(target.profile);
+        if target.memory_backend == MemoryBackend::PhysicalBus {
+            entry.interrupt_flag = None;
+            entry.iopl = None;
+        }
+        entry
     }
 }
 

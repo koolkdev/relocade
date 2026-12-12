@@ -67,7 +67,7 @@ impl Requirements {
     }
 
     fn guaranteed_privilege_fault(self, target: ExecutionTarget) -> Option<bool> {
-        let facts = || control_assumptions(target);
+        let facts = || control_assumptions(target.into());
         let mode = || {
             let pe = cpu_location!(cr0).known_bits(facts(), cr0::PROTECTION_ENABLE)?;
             let vm = cpu_location!(flags.bytes.vm).known_bits(facts(), FlagBytes::BOOLEAN_MASK)?;
