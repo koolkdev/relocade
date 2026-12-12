@@ -210,25 +210,24 @@ fn incompatible_control_and_privilege_edits_leave_state_unchanged() {
     use relocade_x86::SegmentProfile;
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
+    let hosted = CpuConfig::new(
+        Compiler::new(SegmentProfile::Flat32).target(),
+        CpuState::default(),
+    )
+    .unwrap();
+    let protected_pc = CpuConfig::pc(CpuState::default()).unwrap();
     for config in [
         configuration(),
-        CpuConfig::new(
-            Compiler::new(SegmentProfile::Flat32).target(),
-            CpuState::default(),
-        )
-        .unwrap(),
+        CpuConfig::pc(CpuState::real_mode()).unwrap(),
+        protected_pc,
+        hosted,
     ] {
         let cpu = CpuStateAccess::new(&config, cpu_memory(&config));
         let before = cpu.snapshot();
         assert!(catch_unwind(AssertUnwindSafe(|| cpu.set_eflags(0x202 | (1 << 17)))).is_err());
         assert_eq!(cpu.snapshot(), before);
     }
-    let config = CpuConfig::new(
-        Compiler::new(SegmentProfile::Flat32).target(),
-        CpuState::default(),
-    )
-    .unwrap();
-    let cpu = CpuStateAccess::new(&config, cpu_memory(&config));
+    let cpu = CpuStateAccess::new(&hosted, cpu_memory(&hosted));
     let before = cpu.snapshot();
     assert!(catch_unwind(AssertUnwindSafe(|| cpu.set_interrupts_enabled(false))).is_err());
     assert_eq!(cpu.snapshot(), before);
@@ -236,10 +235,22 @@ fn incompatible_control_and_privilege_edits_leave_state_unchanged() {
         assert!(catch_unwind(AssertUnwindSafe(|| cpu.set_eflags(flags))).is_err());
         assert_eq!(cpu.snapshot(), before);
     }
-    let mut cs = before.segments.cs;
-    cs.selector &= !3;
-    assert!(catch_unwind(AssertUnwindSafe(|| cpu.set_segment(Segment::Cs, cs))).is_err());
-    assert_eq!(cpu.snapshot(), before);
+    for config in [hosted, protected_pc] {
+        let cpu = CpuStateAccess::new(&config, cpu_memory(&config));
+        let before = cpu.snapshot();
+        let mut proposed = before;
+        proposed.segments.cs.selector &= !3;
+        assert_eq!(
+            cpu.restore(&proposed),
+            Err(ConfigurationError::IncompatibleCpu)
+        );
+        assert_eq!(cpu.snapshot(), before);
+        assert!(catch_unwind(AssertUnwindSafe(|| {
+            cpu.set_segment(Segment::Cs, proposed.segments.cs)
+        }))
+        .is_err());
+        assert_eq!(cpu.snapshot(), before);
+    }
 }
 
 #[test]

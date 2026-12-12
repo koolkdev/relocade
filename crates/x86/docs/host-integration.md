@@ -1009,12 +1009,21 @@ unused bits and ES/B. Changing a field may normalize that field's unused bits.
 ## Entry validity
 
 The runtime must ensure that each entry matches `CompiledModule::execution_target`
-before execution, including entries reached through a direct dispatch link. This
-replaces the former profile-only metadata. `ExecutionTarget::is_compatible_with(active, cpu)`
-requires exact target equality and checks the architectural state and segment
-caches. `CpuState::is_compatible_with(target)` checks the entry assumptions for the
-configured backend. Passing a profile selects its default backend. The machine also
-checks host writes to IF and EFLAGS before publishing a change to the CPU image.
+before execution, including entries reached through a direct dispatch link.
+`ExecutionTarget::is_compatible_with(active, cpu)` requires exact target equality
+and checks the architectural state and segment caches.
+
+`CpuState::is_compatible_with` accepts explicit `EntryAssumptions`, a target or a
+profile. A target supplies the facts for its configured backend. Passing a profile
+selects its default backend. Fields omitted from the entry facts remain live
+unless another fact fixes them. For example, canonical real-mode caches imply
+16-bit instruction defaults even if the width is omitted.
+
+`CpuConfig::new` requires the target's entry facts at setup and restore.
+`CpuConfig::pc` admits canonical real mode and supported protected ring-3 images
+even though its JIT targets Real16. A restore checks the incoming mode. Host
+register edits use the stopped CPU's current mode and check the affected fields
+before writing.
 
 Admission currently requires CR0=0x30 in real mode or 0x31 in protected mode,
 CR4=0x600 and VM=0. Unsupported control states can round-trip through snapshots
