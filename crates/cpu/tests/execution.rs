@@ -170,3 +170,75 @@ fn segment_loads_preserve_flat_entry_requirements() {
 async fn segment_loads_preserve_flat_entry_requirements() {
     segment_loads().await;
 }
+
+async fn resume_call() {
+    let memory = AddressSpace::new(0x21000).unwrap();
+    // CALL 20000h / UD2
+    memory
+        .write(0x10000, &[0xe8, 0xfb, 0xff, 0, 0, 0x0f, 0x0b])
+        .unwrap();
+    // INC dword [20080h] / RET
+    memory
+        .write(0x20000, &[0xff, 0x05, 0x80, 0, 2, 0, 0xc3])
+        .unwrap();
+    let create = |esp| {
+        let mut config = HostedConfig::default();
+        config.state.eip = 0x10000;
+        config.state.instruction_count = 41;
+        config.state.registers.esp = esp;
+        Cpu::hosted(&memory, config)
+    };
+    let mut cpu = create(0x9000).await.unwrap();
+    let mut peer = create(0x8000).await.unwrap();
+    let read = |address| {
+        let mut bytes = [0; 4];
+        memory.read(address, &mut bytes).unwrap();
+        u32::from_le_bytes(bytes)
+    };
+
+    assert_eq!(cpu.run_for(1), ExecutionExit::BudgetExhausted);
+    let callee = cpu.snapshot();
+    assert_eq!((callee.eip, callee.instruction_count), (0x20000, 42));
+    assert_eq!(callee.registers.esp, 0x8ffc);
+    assert_eq!(read(0x8ffc), 0x10005);
+    assert_eq!(read(0x20080), 0);
+
+    let interrupt = cpu.interrupt_handle();
+    interrupt.request();
+    // The peer can run through the same call with its own stack and budget.
+    // Its second block retires both INC and RET before the next checkpoint.
+    assert_eq!(peer.run_for(2), ExecutionExit::BudgetExhausted);
+    let returned = peer.snapshot();
+    assert_eq!((returned.eip, returned.instruction_count), (0x10005, 44));
+    assert_eq!(returned.registers.esp, 0x8000);
+    assert_eq!(read(0x20080), 1);
+
+    assert_eq!(cpu.snapshot(), callee);
+    interrupt.request();
+    cpu.restore(&callee).unwrap();
+    assert_eq!(cpu.run_for(0), ExecutionExit::Interrupted);
+    assert_eq!(cpu.run_for(0), ExecutionExit::BudgetExhausted);
+    assert_eq!(cpu.snapshot(), callee);
+
+    assert_eq!(
+        cpu.run(),
+        ExecutionExit::Exception(Exception::InvalidOpcode)
+    );
+    let stopped = cpu.snapshot();
+    assert_eq!((stopped.eip, stopped.instruction_count), (0x10005, 44));
+    assert_eq!(stopped.registers.esp, 0x9000);
+    assert_eq!(read(0x20080), 2);
+    assert_eq!(peer.snapshot(), returned);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn call_checkpoints_keep_controls_local_to_each_cpu() {
+    pollster::block_on(resume_call());
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn call_checkpoints_keep_controls_local_to_each_cpu() {
+    resume_call().await;
+}
