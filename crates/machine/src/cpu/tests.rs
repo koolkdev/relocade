@@ -326,15 +326,22 @@ fn segment_edits_preserve_the_execution_profile() {
     assert_eq!(cpu.segment(Segment::Ds), ds);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
-#[should_panic(expected = "segment Ds violates CPU admission")]
-fn incompatible_segment_edits_panic() {
-    let config = configuration();
-    let storage = cpu_memory(&config);
-    let cpu = CpuStateAccess::new(&config, storage);
+fn segment_edits_follow_cpu_admission_with_the_same_jit_target() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    let pc = CpuConfig::pc(CpuState::default()).unwrap();
+    let fixed = CpuConfig::new(pc.execution_target(), CpuState::real_mode()).unwrap();
+    let pc = CpuStateAccess::new(&pc, cpu_memory(&pc));
+    let fixed = CpuStateAccess::new(&fixed, cpu_memory(&fixed));
     let mut ds = SegmentRegister::real_mode(Segment::Ds, 0x1234);
     ds.base = 0;
-    cpu.set_segment(Segment::Ds, ds);
+    pc.set_segment(Segment::Ds, ds);
+    assert_eq!(pc.segment(Segment::Ds), ds);
+    let before = fixed.snapshot();
+    assert!(catch_unwind(AssertUnwindSafe(|| fixed.set_segment(Segment::Ds, ds))).is_err());
+    assert_eq!(fixed.snapshot(), before);
 }
 
 #[test]
