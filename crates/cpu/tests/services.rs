@@ -1,5 +1,5 @@
 use futures_channel::oneshot;
-use relocade_cpu::{AddressSpace, Cpu, GuestThread, HostedConfig};
+use relocade_cpu::{AddressSpace, Cpu, Error, GuestThread, HostedConfig, ServiceContext};
 use relocade_x86::{Exception, ExecutionExit, HostExit};
 use std::{
     cell::{Cell, RefCell},
@@ -51,6 +51,15 @@ fn pending(waiter: impl Future) {
         .is_pending());
 }
 
+async fn callback(call: &mut ServiceContext, memory: &AddressSpace) {
+    let esp = call.state.registers.esp;
+    memory.write(esp - 4, &RESUME.to_le_bytes()).unwrap();
+    call.state.registers.esp = esp - 4;
+    call.state.eip = CALLBACK;
+    call.call_guest().await;
+    assert_eq!((call.state.eip, call.state.registers.esp), (RESUME, esp));
+}
+
 async fn nested_wait() {
     let memory = process();
     let starts = Rc::new(Cell::new(0));
@@ -68,11 +77,7 @@ async fn nested_wait() {
             memory.read(esp + 4, &mut bytes).unwrap();
             let arg = u32::from_le_bytes(bytes);
             if arg == 40 {
-                memory.write(esp - 4, &RESUME.to_le_bytes()).unwrap();
-                call.state.registers.esp = esp - 4;
-                call.state.eip = CALLBACK;
-                call.call_guest().await;
-                assert_eq!((call.state.eip, call.state.registers.esp), (RESUME, esp));
+                callback(call, &memory).await;
                 call.state.registers.eax += arg;
             } else {
                 let read = input.borrow_mut().take().unwrap();
@@ -137,4 +142,118 @@ fn nested_services_resume_once_on_their_own_thread() {
 #[wasm_bindgen_test::wasm_bindgen_test]
 async fn nested_services_resume_once_on_their_own_thread() {
     nested_wait().await;
+}
+
+struct ServiceGuard<'a>(u32, &'a RefCell<Vec<u32>>);
+
+impl Drop for ServiceGuard<'_> {
+    fn drop(&mut self) {
+        self.1.borrow_mut().push(self.0);
+    }
+}
+
+async fn cancellation() {
+    let memory = process();
+    for redirect in [true, false] {
+        let cpu = cpu(&memory, 0x8000).await;
+        let mut next = cpu.snapshot();
+        let released = Rc::new(RefCell::new(Vec::new()));
+        let log = released.clone();
+        let (send, receive) = oneshot::channel::<()>();
+        let input = RefCell::new(Some(receive));
+        let depth = Cell::new(0);
+        let memory = memory.clone();
+        let mut thread = GuestThread::new(cpu, async move |_, call| {
+            let level = depth.get();
+            let _guard = ServiceGuard(level, &log);
+            if level < 2 {
+                depth.set(level + 1);
+                callback(call, &memory).await;
+            } else {
+                let read = input.borrow_mut().take().unwrap();
+                read.await.unwrap();
+            }
+            panic!("abandoned service ran again")
+        });
+        pending(thread.run_for(20));
+        assert!(!send.is_canceled());
+        assert!(released.borrow().is_empty());
+        if redirect {
+            let before = thread.cpu().snapshot();
+            let mut invalid = next;
+            invalid.segments.ds.base = 1;
+            assert!(matches!(
+                thread.cancel_services(&invalid),
+                Err(Error::IncompatibleCpu)
+            ));
+            assert_eq!(thread.cpu().snapshot(), before);
+            pending(thread.run_for(1));
+            assert!(released.borrow().is_empty());
+
+            // A stray resume marker cannot revive a cancelled invocation.
+            next.eip = RESUME;
+            thread.cpu().interrupt_handle().request();
+            thread.cancel_services(&next).unwrap();
+            assert!(send.is_canceled());
+            assert_eq!(thread.run_for(1).await.unwrap(), ExecutionExit::Interrupted);
+            assert_eq!(
+                thread.run_for(1).await.unwrap(),
+                ExecutionExit::Host(HostExit::Resume)
+            );
+            assert_eq!(thread.cpu().snapshot().instruction_count, 6);
+        }
+        drop(thread);
+        assert!(send.send(()).is_err());
+        assert_eq!(released.take(), [2, 1, 0]);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn cancellation_and_teardown_release_services_innermost_first() {
+    pollster::block_on(cancellation());
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn cancellation_and_teardown_release_services_innermost_first() {
+    cancellation().await;
+}
+
+async fn abandoned_request() {
+    let memory = process();
+    let cpu = cpu(&memory, 0x8000).await;
+    let (send, receive) = oneshot::channel::<()>();
+    let input = RefCell::new(Some(receive));
+    let mut thread = GuestThread::new(cpu, async move |_, call| {
+        // Like a select that polls the callback but takes the other arm.
+        let entry = call.state;
+        call.state.eip = RETURN;
+        pending(call.call_guest());
+        call.state = entry;
+        let read = input.borrow_mut().take().unwrap();
+        read.await.unwrap();
+        Err(Exception::GeneralProtection { error_code: 0 })
+    });
+    pending(thread.run_for(10));
+    let stopped = thread.cpu().snapshot();
+    assert_eq!((stopped.eip, stopped.registers.esp), (SERVICE, 0x7ff8));
+    send.send(()).unwrap();
+    assert_eq!(
+        thread.run_for(10).await.unwrap(),
+        ExecutionExit::Exception(Exception::GeneralProtection { error_code: 0 })
+    );
+    assert_eq!(thread.cpu().snapshot(), stopped);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dropped_callback_cannot_enter_guest_code() {
+    pollster::block_on(abandoned_request());
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn dropped_callback_cannot_enter_guest_code() {
+    abandoned_request().await;
 }
