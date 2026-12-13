@@ -2495,6 +2495,7 @@ dependencies = [
 name = "relocade-cpu"
 version = "0.0.0"
 dependencies = [
+ "futures-channel",
  "pollster 1.0.1",
  "relocade-compiler",
  "relocade-interpreter",

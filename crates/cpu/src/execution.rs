@@ -22,6 +22,10 @@ pub struct Cpu {
 }
 
 impl Cpu {
+    pub(crate) fn instruction_count(&self) -> u64 {
+        self.context.load(COUNT)
+    }
+
     pub fn snapshot(&self) -> CpuState {
         let mut bytes = [0; CpuState::BYTE_LEN];
         self.context.read(STATE, &mut bytes);
@@ -33,7 +37,7 @@ impl Cpu {
     pub fn restore(&mut self, image: &CpuState) -> Result<()> {
         validate(image, self.assumptions)?;
         let mut state = *image;
-        state.instruction_count = self.context.load(COUNT);
+        state.instruction_count = self.instruction_count();
         self.context.write(STATE, &state.to_bytes());
         Ok(())
     }

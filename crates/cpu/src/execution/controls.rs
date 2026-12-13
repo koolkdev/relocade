@@ -1,6 +1,6 @@
 //! CPU entry, execution budgets and interrupt acknowledgement.
 
-use super::{Cpu, COUNT};
+use super::Cpu;
 use relocade_wasm_runtime::{worker, SharedMemory};
 use relocade_x86::{ExecutionContext, ExecutionExit};
 use std::mem::offset_of;
@@ -63,7 +63,7 @@ impl Cpu {
             Entry::Run => self.run.call(&mut self.runtime, ()),
             Entry::RunFor(0) => ExecutionExit::BudgetExhausted,
             Entry::RunFor(allowance) => {
-                let count = self.context.load::<u64>(COUNT);
+                let count = self.instruction_count();
                 // Zero disables the checkpoint, even when the count wraps.
                 let target = count.wrapping_add(u64::from(allowance)).max(1);
                 self.context.store(TARGET, target);

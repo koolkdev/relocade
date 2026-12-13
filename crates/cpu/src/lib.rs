@@ -24,10 +24,12 @@ mod descriptors;
 mod execution;
 mod host_exits;
 mod memory;
+mod thread;
 
 pub use config::HostedConfig;
 pub use execution::{Cpu, ExecutionInterrupt};
 pub use memory::AddressSpace;
+pub use thread::{GuestThread, ServiceContext};
 
 use std::fmt;
 
