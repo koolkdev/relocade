@@ -2492,6 +2492,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relocade-cpu"
+version = "0.0.0"
+dependencies = [
+ "relocade-wasm-runtime",
+ "relocade-x86",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "relocade-derive"
 version = "0.0.0"
 dependencies = [
