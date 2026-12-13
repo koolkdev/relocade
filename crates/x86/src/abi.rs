@@ -49,6 +49,9 @@ pub type ResolveCallSignature = fn() -> (u32, bool);
 pub const EXECUTION_FUNCTIONS: Table<ExecutionSignature> =
     Table::new("relocade", "executionFunctions", 2);
 
+/// Standalone dispatch tail-calls the interpreter's run export through slot zero.
+pub const INTERPRETER_RUN: Table<ExecutionSignature> = Table::new("relocade", "interpreterRun", 1);
+
 pub const DISPATCH: Function<ExecutionSignature> = Function::new("relocade", "dispatch");
 /// Hosted near calls enter here after publishing the callee state and checking
 /// execution controls. The embedding can bind the same function as [`DISPATCH`].
@@ -94,6 +97,10 @@ pub const MMIO_WRITES: Table<MmioWriteSignature> = Table::new("relocade", "mmioW
 pub type ResolveSegmentResults = (I32, I32, I32, I32, I16, I1, I1, I1, I1, I1, I1, I1);
 pub type ResolveSegmentSignature = fn(I32, I16) -> ResolveSegmentResults;
 pub type QuerySegmentDescriptorSignature = fn(u16) -> crate::SegmentDescriptorInfo;
+
+/// The descriptor is legal, but loading it would violate the execution contract.
+/// The instruction stops before committing any effects.
+pub const UNSUPPORTED_SEGMENT_LOAD: u32 = u32::MAX;
 
 pub const RESOLVE_SEGMENT: Function<ResolveSegmentSignature> =
     Function::new("relocade", "resolveSegment");

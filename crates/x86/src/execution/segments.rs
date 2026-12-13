@@ -85,6 +85,10 @@ impl ExecutionBuilder<'_, '_> {
                     &mut body,
                     segment,
                     selector,
+                    |mut body| {
+                        self.state.publish(&mut body, &self.eip, self.completed)?;
+                        crate::state::exit::unsupported(body, &self.eip)
+                    },
                     |body, exception| self.state.fault(body, &self.eip, self.completed, exception),
                 )?;
                 body.yield_(resolved)

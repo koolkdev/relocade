@@ -3,9 +3,12 @@
 #![forbid(unsafe_code)]
 
 mod config;
+mod descriptors;
+mod execution;
 mod memory;
 
 pub use config::HostedConfig;
+pub use execution::Cpu;
 pub use memory::AddressSpace;
 
 use std::fmt;
@@ -16,6 +19,7 @@ use std::fmt;
 pub enum Error {
     InvalidMemorySize,
     OutOfBounds,
+    IncompatibleCpu,
     Wasm(relocade_wasm_runtime::Error),
 }
 
@@ -24,6 +28,7 @@ impl fmt::Display for Error {
         match self {
             Self::InvalidMemorySize => f.write_str("expected whole 4 KiB pages within 4 GiB"),
             Self::OutOfBounds => f.write_str("address range is outside guest memory"),
+            Self::IncompatibleCpu => f.write_str("CPU state violates hosted Flat32 requirements"),
             Self::Wasm(error) => error.fmt(f),
         }
     }
