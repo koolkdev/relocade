@@ -6,7 +6,7 @@ use transfers::Transfers;
 use crate::{AtomicLoad, AtomicStore, AtomicSwap, Error, MemoryAccess, Result, WasmSharedMemory};
 use js_sys::{Object, Reflect, SharedArrayBuffer, WebAssembly};
 use std::{fmt, rc::Rc};
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 
 /// Retains a browser allocation on its JavaScript thread. Access requires a
 /// scoped engine context so private views cannot overlap guest execution.
@@ -68,6 +68,11 @@ impl SharedMemory {
     /// Allocates zeroed shared memory independently of a runtime, in 64-KiB pages.
     pub fn new(minimum: u32, maximum: u32) -> Result<Self> {
         Self::from_memory(allocate(minimum, Some(maximum), true)?)
+    }
+
+    /// Grow the allocation to at least this many bytes, preserving existing data.
+    pub fn ensure_size(&self, byte_len: u64) -> Result<()> {
+        ensure_size(self.memory(), byte_len)
     }
 
     /// Accepts a shared memory, including one received through worker postMessage.
@@ -136,6 +141,24 @@ impl AtomicSwap<u8> for SharedMemory {
             .atomic_swap_u8
             .call((offset, value))
     }
+}
+
+pub(super) fn ensure_size(memory: &WebAssembly::Memory, byte_len: u64) -> Result<()> {
+    let pages = byte_len.div_ceil(65536);
+    let current = size(memory)?;
+    if pages > current {
+        // js-sys's Memory::grow binding does not catch allocation failures.
+        let grow = Reflect::get(memory, &"grow".into())
+            .map_err(|error| super::js_error("get Wasm memory grow", error))?
+            .unchecked_into::<js_sys::Function>();
+        if let Err(error) = grow.call1(memory, &JsValue::from_f64((pages - current) as f64)) {
+            // A worker may have satisfied the request since our size check.
+            if size(memory)? < pages {
+                return Err(super::js_error("grow Wasm memory", error));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn size(memory: &WebAssembly::Memory) -> Result<u64> {

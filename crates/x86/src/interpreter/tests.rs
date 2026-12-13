@@ -1,20 +1,18 @@
-use super::build_interpreter;
-use crate::SegmentProfile;
+use super::build_hosted_interpreter;
 
 mod defaults;
 mod physical;
 
 #[test]
 fn serial_and_parallel_compilation_match_the_embedded_interpreter() {
-    let profile = SegmentProfile::Flat32;
-    let serial = build_interpreter(profile).unwrap().compile().unwrap();
+    let serial = build_hosted_interpreter().unwrap().compile().unwrap();
     let (pool, executor) = relocade_workers::Pool::new(vec![
         relocade_workers::Thread::new(),
         relocade_workers::Thread::new(),
     ])
     .unwrap();
     let ((), parallel) = pollster::block_on(futures_util::future::join(pool.run(), async move {
-        build_interpreter(profile)
+        build_hosted_interpreter()
             .unwrap()
             .compile_with(&executor)
             .await

@@ -19,7 +19,7 @@ impl RuntimeDecoder {
         cursor: RuntimeCursor<'_>,
         opcode: &Val<I8>,
         code_default_is_32_bit: &Val<I1>,
-        before_next_instruction: &impl Fn(&mut BlockBuilder<'_>) -> Result<(), BuildError>,
+        before_instruction: &impl Fn(&mut BlockBuilder<'_>, &Val<I32>, bool) -> Result<(), BuildError>,
         complete_instruction: &impl Fn(
             BlockBuilder<'_>,
             DecodedInstruction<Val<I32>, Val<I32>>,
@@ -53,10 +53,10 @@ impl RuntimeDecoder {
                     }
                     .decode_direct(body, cursor, &opcode)
                 })?;
-                before_next_instruction(&mut iteration)?;
                 // Each completed instruction publishes before this shared fetch.
                 // A helper transfer leaves the activation and discards its cache.
                 let start = fetch.eip(&mut iteration)?;
+                before_instruction(&mut iteration, &start, true)?;
                 let direct = fetch.probe_window(
                     &mut iteration,
                     &start,
@@ -64,7 +64,8 @@ impl RuntimeDecoder {
                     Some(&mut cache),
                 )?;
                 iteration.if_(&direct.unavailable, |fallback| {
-                    Self::resume(fallback, self.entry)
+                    // The instruction boundary has already been checked.
+                    Self::resume(fallback, self.exact)
                 })?;
                 let mut cursor = RuntimeCursor::new(
                     &iteration,

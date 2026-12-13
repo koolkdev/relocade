@@ -14,7 +14,7 @@ use relocade_compiler::{BlockBuilder, BuildError, Val, I32};
     PartialEq,
 )]
 pub enum ExecutionExit {
-    /// A host entry or handler requested control outside guest execution.
+    /// Execution has returned control to the host with the published CPU state.
     Host(HostExit),
     /// An undelivered fault with CPU state at its restart boundary.
     /// Real16 instruction entries deliver supported faults through the IVT;
@@ -71,12 +71,12 @@ pub enum HostExit {
     /// A host-call function requested a return to the embedding.
     /// The embedding owns the reason, such as process termination or a service error.
     Return,
-    /// A generated entry requests a runtime-owned host service by ID.
+    /// Guest execution requests a runtime-owned host service by ID.
     /// The ID is independent of the guest entry address.
     /// CPU state is published; the runtime consumes this exit before resuming.
     /// Reserved for execution entries, not handler results.
     Call { service_id: u32 },
-    /// A guest resume entry reactivates the top suspended host invocation.
+    /// Reaching the guest resume address reactivates the top suspended host invocation.
     /// The strictly nested execution stack supplies the invocation; no ID is needed.
     Resume,
 }

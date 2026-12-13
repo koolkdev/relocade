@@ -22,6 +22,7 @@
 mod config;
 mod descriptors;
 mod execution;
+mod host_exits;
 mod memory;
 
 pub use config::HostedConfig;

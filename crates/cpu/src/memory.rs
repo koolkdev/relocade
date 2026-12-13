@@ -1,8 +1,8 @@
-use crate::{Error, Result};
+use crate::{host_exits::HostExitBindings, Error, Result};
 use relocade_wasm_runtime::{
     Memory, SharedMemory, WasmBackend, WasmMemoryAccess, WasmRuntime, WasmSharedMemory,
 };
-use relocade_x86::{abi, page_table};
+use relocade_x86::{abi, page_table, HostExit};
 
 /// Contiguous writable guest RAM with an identity mapping. Clones share the
 /// same allocation. Perform host edits while all users of the memory are stopped.
@@ -10,6 +10,7 @@ use relocade_x86::{abi, page_table};
 pub struct AddressSpace {
     pub(crate) backing: SharedMemory,
     size: u64,
+    pub(crate) host_exits: HostExitBindings,
 }
 
 impl AddressSpace {
@@ -23,7 +24,23 @@ impl AddressSpace {
         Ok(Self {
             backing: SharedMemory::new(pages, pages)?,
             size,
+            host_exits: HostExitBindings::new()?,
         })
+    }
+
+    /// Bind a mapped instruction address to a host exit and return any previous
+    /// binding. Execution stops before the instruction runs. Guest reads still
+    /// see the original bytes. Stop all CPUs sharing this address space first.
+    pub fn bind_host_exit(&self, eip: u32, exit: HostExit) -> Result<Option<HostExit>> {
+        self.check_range(eip, 1)?;
+        self.host_exits.set(eip, Some(exit))
+    }
+
+    /// Remove and return the host exit bound to this mapped address, if any.
+    /// Stop all CPUs sharing this address space before changing the binding.
+    pub fn unbind_host_exit(&self, eip: u32) -> Result<Option<HostExit>> {
+        self.check_range(eip, 1)?;
+        self.host_exits.set(eip, None)
     }
 
     /// Each Wasm runtime imports the same guest backing. The immutable identity
