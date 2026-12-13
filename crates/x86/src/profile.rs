@@ -108,11 +108,7 @@ impl ExecutionTarget {
     /// Checks the constrained control bits touched by a host write to the CPU image.
     /// The offset is relative to `CpuState`. Bits outside the write keep their live values.
     pub fn matches_control_write(self, offset: usize, bytes: &[u8]) -> bool {
-        if offset > CpuState::BYTE_LEN || bytes.len() > CpuState::BYTE_LEN - offset {
-            return false;
-        }
-        let offset = offset_of!(ExecutionContext, cpu) + offset;
-        control_assumptions(self.into()).all(|field| field.matches_record(bytes, offset))
+        matches_control_write(self.into(), offset, bytes)
     }
 
     /// Check an entry against the installed target and architectural CPU state.
@@ -144,14 +140,22 @@ impl From<ExecutionTarget> for EntryAssumptions {
     }
 }
 
+pub(crate) fn matches_control_write(entry: EntryAssumptions, offset: usize, bytes: &[u8]) -> bool {
+    if offset > CpuState::BYTE_LEN || bytes.len() > CpuState::BYTE_LEN - offset {
+        return false;
+    }
+    let offset = offset_of!(ExecutionContext, cpu) + offset;
+    control_assumptions(entry).all(|field| field.matches_record(bytes, offset))
+}
+
 impl CpuState {
-    /// Checks the control state and segment caches before running this CPU image.
-    /// Passing a profile selects its default memory backend.
-    pub fn is_compatible_with(&self, target: impl Into<ExecutionTarget>) -> bool {
-        let target = target.into();
-        target.matches_control_write(0, &self.to_bytes())
-            && self.has_supported_control_state()
-            && self.segments.is_compatible_with(target.profile)
+    /// Checks supported controls and the supplied architectural entry facts.
+    /// Passing a profile selects the guarantees of its default memory backend.
+    pub fn is_compatible_with(&self, entry: impl Into<EntryAssumptions>) -> bool {
+        let entry = entry.into();
+        self.has_supported_control_state()
+            && matches_control_write(entry, 0, &self.to_bytes())
+            && self.segments.is_compatible_with(entry)
     }
 
     /// Checks the implemented CR0 and CR4 bits and requires virtual-8086 mode to be off.

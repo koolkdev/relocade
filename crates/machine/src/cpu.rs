@@ -56,7 +56,7 @@ impl CpuStateAccess {
         self.execution.target()
     }
 
-    /// Retains an initialized image compatible with the execution target.
+    /// Retains an initialized image admitted by the CPU configuration.
     #[inline]
     pub(crate) fn new(config: &CpuConfig, storage: SharedMemory) -> Self {
         Self {
@@ -182,7 +182,9 @@ impl CpuStateAccess {
     #[track_caller]
     fn check_segment(&self, segment: Segment, value: &SegmentRegister) {
         assert!(
-            self.execution.accepts_segment(self.mode(), segment, value),
+            self.execution
+                .admission(self.mode())
+                .is_ok_and(|entry| value.is_compatible_with(entry, segment)),
             "segment {segment:?} violates CPU admission"
         );
     }

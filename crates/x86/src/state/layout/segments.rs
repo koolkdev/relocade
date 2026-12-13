@@ -7,7 +7,10 @@ use std::{
 
 use super::codec::{read_u16, read_u32, write};
 
-use crate::{CpuMode, CpuState, ExecutionProfile, PrivilegeLevel, Segment, SegmentDefaultSize};
+use crate::{
+    profile::matches_control_write, CpuState, EntryAssumptions, ExecutionContext, Segment,
+    SegmentAssumptions, SegmentDefaultSize,
+};
 
 /// A visible selector and the cached properties used for address translation.
 /// Descriptor-table edits do not modify this record; a later segment load does.
@@ -42,32 +45,24 @@ impl SegmentRegister {
         }
     }
 
-    /// Checks a proposed cache against the profile's assumptions for this segment.
-    /// Real mode requires the canonical cache for the visible selector.
-    pub fn is_compatible_with(
-        &self,
-        profile: impl Into<ExecutionProfile>,
-        segment: Segment,
-    ) -> bool {
-        match profile.into() {
-            ExecutionProfile::Protected(profile) => {
-                (segment != Segment::Cs
-                    || CpuMode::Protected.privilege_level(self.selector) == PrivilegeLevel::Ring3)
-                    && crate::segment::profile::assumptions(
-                        crate::EntryAssumptions::from(profile),
-                        segment,
-                    )
-                    .iter()
-                    .all(|requirement| {
-                        requirement.matches_record(
-                            &self.to_bytes(),
-                            offset_of!(crate::state::ExecutionContext, cpu)
-                                + Segments::offset(segment),
-                        )
-                    })
-            }
-            ExecutionProfile::Real16 => *self == Self::real_mode(segment, self.selector),
+    /// Checks the visible selector and loaded cache against the entry facts.
+    pub fn is_compatible_with(&self, entry: impl Into<EntryAssumptions>, segment: Segment) -> bool {
+        let entry = entry.into();
+        let offset = Segments::offset(segment);
+        let bytes = self.to_bytes();
+        if segment == Segment::Cs && !matches_control_write(entry, offset, &bytes) {
+            return false;
         }
+        if entry.segments == Some(SegmentAssumptions::RealMode) {
+            // A constant field mask cannot express the base's dependence on the selector.
+            return *self == Self::real_mode(segment, self.selector)
+                && (segment != Segment::Cs
+                    || entry.code_default_size != Some(SegmentDefaultSize::Bits32));
+        }
+        let offset = offset_of!(ExecutionContext, cpu) + offset;
+        crate::segment::profile::assumptions(entry, segment)
+            .into_iter()
+            .all(|field| field.matches_record(&bytes, offset))
     }
 
     pub const BYTE_LEN: usize = size_of::<Self>();
@@ -154,13 +149,13 @@ impl Segments {
         offset_of!(CpuState, segments) + segment as usize * size_of::<SegmentRegister>()
     }
 
-    /// Tests the properties assumed by an execution profile. The host must
-    /// establish the active mode separately; caches alone do not establish it.
-    pub fn is_compatible_with(&self, profile: impl Into<ExecutionProfile>) -> bool {
-        let profile = profile.into();
+    /// Checks all loaded caches and the CS privilege requirement. The host must
+    /// establish the active mode separately.
+    pub fn is_compatible_with(&self, entry: impl Into<EntryAssumptions>) -> bool {
+        let entry = entry.into();
         Segment::ALL
             .into_iter()
-            .all(|segment| self[segment].is_compatible_with(profile, segment))
+            .all(|segment| self[segment].is_compatible_with(entry, segment))
     }
 
     pub const BYTE_LEN: usize = size_of::<Self>();

@@ -113,3 +113,59 @@ fn hosted_cpu_images_require_if_set_and_iopl_zero() {
         assert!(cpu.is_compatible_with(pc));
     }
 }
+
+#[test]
+fn interrupt_facts_apply_to_full_images_and_partial_writes() {
+    use crate::{EntryAssumptions, PrivilegeLevel};
+
+    let entry = EntryAssumptions {
+        interrupt_flag: Some(false),
+        iopl: Some(PrivilegeLevel::Ring2),
+        ..EntryAssumptions::LIVE
+    };
+    let mut cpu = CpuState::default();
+    let if_offset = std::mem::offset_of!(CpuState, flags.bytes.if_);
+    let iopl_offset = std::mem::offset_of!(CpuState, flags.bytes.iopl);
+    for (if_byte, iopl_byte, accepted) in [(0xfe, 0xfe, true), (1, 2, false), (0, 3, false)] {
+        cpu.flags.bytes.if_ = if_byte;
+        cpu.flags.bytes.iopl = iopl_byte;
+        assert_eq!(cpu.is_compatible_with(entry), accepted);
+        assert_eq!(
+            super::matches_control_write(entry, if_offset, &[if_byte])
+                && super::matches_control_write(entry, iopl_offset, &[iopl_byte]),
+            accepted
+        );
+    }
+}
+
+#[test]
+fn flat_caches_can_leave_privilege_and_instruction_width_live() {
+    use crate::{EntryAssumptions, SegmentAssumptions, SegmentDefaultSize::*};
+
+    let flat = EntryAssumptions {
+        segments: Some(SegmentAssumptions::Flat),
+        ..EntryAssumptions::LIVE
+    };
+    for width in [Bits16, Bits32] {
+        let mut cpu = CpuState::protected_mode(width, Bits32);
+        cpu.segments.cs.selector &= !3;
+        assert!(cpu.is_compatible_with(flat));
+        cpu.segments.ds.base = 1;
+        assert!(!cpu.is_compatible_with(flat));
+    }
+}
+
+#[test]
+fn canonical_real_mode_caches_require_16_bit_code_defaults() {
+    use crate::{EntryAssumptions, SegmentDefaultSize::Bits32};
+
+    let real = CpuState::real_mode();
+    assert!(real.is_compatible_with(EntryAssumptions {
+        code_default_size: None,
+        ..EntryAssumptions::REAL_MODE
+    }));
+    assert!(!real.is_compatible_with(EntryAssumptions {
+        code_default_size: Some(Bits32),
+        ..EntryAssumptions::REAL_MODE
+    }));
+}

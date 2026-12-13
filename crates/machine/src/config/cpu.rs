@@ -1,7 +1,7 @@
 use super::ConfigurationError;
 use relocade_x86::{
-    CpuMode, CpuModel, CpuState, DescriptorTableRegister, ExecutionProfile, ExecutionTarget,
-    PrivilegeLevel, Segment, SegmentRegister, SystemSegmentRegister,
+    CpuMode, CpuModel, CpuState, DescriptorTableRegister, EntryAssumptions, ExecutionMode,
+    ExecutionProfile, ExecutionTarget, SystemSegmentRegister,
 };
 
 /// Validated initial state and execution policy for one CPU.
@@ -85,42 +85,29 @@ impl CpuExecution {
         }
     }
 
+    /// A restore uses the proposed mode. A register edit uses the stopped CPU's live mode.
+    pub(crate) fn admission(self, mode: CpuMode) -> Result<EntryAssumptions, ConfigurationError> {
+        match self {
+            Self::Fixed(target) => Ok(target.into()),
+            Self::Pc(_) => match mode {
+                CpuMode::Real => Ok(EntryAssumptions::REAL_MODE),
+                CpuMode::Protected => Ok(EntryAssumptions {
+                    mode: Some(ExecutionMode::ProtectedUser),
+                    ..EntryAssumptions::LIVE
+                }),
+                CpuMode::Virtual8086 => Err(ConfigurationError::IncompatibleCpu),
+            },
+        }
+    }
+
     pub(crate) fn validate_cpu(self, cpu: &CpuState) -> Result<(), ConfigurationError> {
         let mode = cpu.mode();
-        let compatible = match self {
-            Self::Pc(_) => {
-                cpu.has_supported_control_state()
-                    && Segment::ALL
-                        .into_iter()
-                        .all(|segment| self.accepts_segment(mode, segment, &cpu.segments[segment]))
-            }
-            Self::Fixed(target) => cpu.is_compatible_with(target),
-        };
-        if !compatible {
+        if !cpu.is_compatible_with(self.admission(mode)?) {
             return Err(ConfigurationError::IncompatibleCpu);
         }
         validate_idtr(mode, cpu.idtr)?;
         validate_system_segment(cpu.ldtr, true)?;
         validate_system_segment(cpu.tr, false)
-    }
-
-    pub(crate) fn accepts_segment(
-        self,
-        mode: CpuMode,
-        segment: Segment,
-        value: &SegmentRegister,
-    ) -> bool {
-        match self {
-            Self::Fixed(target) => value.is_compatible_with(target.profile, segment),
-            Self::Pc(_) => match mode {
-                CpuMode::Real => *value == SegmentRegister::real_mode(segment, value.selector),
-                CpuMode::Protected => {
-                    segment != Segment::Cs
-                        || mode.privilege_level(value.selector) == PrivilegeLevel::Ring3
-                }
-                CpuMode::Virtual8086 => false,
-            },
-        }
     }
 }
 
