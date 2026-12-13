@@ -50,6 +50,9 @@ pub const EXECUTION_FUNCTIONS: Table<ExecutionSignature> =
     Table::new("relocade", "executionFunctions", 2);
 
 pub const DISPATCH: Function<ExecutionSignature> = Function::new("relocade", "dispatch");
+/// Hosted near calls enter here after publishing the callee state and checking
+/// execution controls. The embedding can bind the same function as [`DISPATCH`].
+pub const DISPATCH_CALL: Function<ExecutionSignature> = Function::new("relocade", "dispatchCall");
 /// Resolves the destination of a completed call or software interrupt.
 /// Real16 records lookup misses by packed 16:16 CS:IP.
 /// Published CPU state must remain compatible with the dispatcher's profile.

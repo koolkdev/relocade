@@ -133,6 +133,9 @@ pub(crate) enum Event {
     Dispatch {
         snapshot: Snapshot,
     },
+    DispatchCall {
+        snapshot: Snapshot,
+    },
     Return {
         outcome: Outcome,
         snapshot: Snapshot,

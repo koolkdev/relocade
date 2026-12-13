@@ -54,9 +54,9 @@ impl ExecutionBuilder<'_, '_> {
                 if let Some(link) = link {
                     return link.enter(self.body);
                 }
-                self.runtime.dispatch_profiled(self.body)
+                self.runtime.dispatch_call(self.body)
             }
-            Transfer::Interrupt => self.runtime.dispatch_profiled(self.body),
+            Transfer::Interrupt => self.runtime.dispatch_call(self.body),
             Transfer::Return | Transfer::Dispatch => self.runtime.dispatch(self.body),
         }
     }

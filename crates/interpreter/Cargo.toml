@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
-relocade-x86-profile = { path = "../x86-profile" }
+[features]
+pc = []
+flat32 = []
 
 [build-dependencies]
 relocade-x86 = { path = "../x86" }

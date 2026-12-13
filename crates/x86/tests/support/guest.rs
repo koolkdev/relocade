@@ -243,7 +243,8 @@ impl Machine {
                 continue;
             }
             let Event::Return { outcome, snapshot } = event else {
-                let Event::Dispatch { snapshot } = event else {
+                let (Event::Dispatch { snapshot } | Event::DispatchCall { snapshot }) = event
+                else {
                     unreachable!()
                 };
                 let dispatched = state(snapshot);

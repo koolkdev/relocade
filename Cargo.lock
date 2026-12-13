@@ -2602,7 +2602,6 @@ dependencies = [
  "relocade-compiler",
  "relocade-workers",
  "relocade-x86",
- "relocade-x86-profile",
 ]
 
 [[package]]

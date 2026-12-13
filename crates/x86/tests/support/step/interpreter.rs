@@ -46,16 +46,21 @@ impl TestModule {
         static TARGETS: Fixtures<(ExecutionTarget, InterpreterEntry), TestModule> = Fixtures::new();
         TARGETS.get((target, entry), || {
             let module = CODE.get((target.profile, target.memory_backend), || {
-                if let Some(bytes) =
-                    relocade_interpreter::module_with_memory(target.profile, target.memory_backend)
-                {
-                    Arc::new(Module::new(bytes))
-                } else {
-                    let program =
-                        build_interpreter_with_memory(target.profile, target.memory_backend)
+                let module = match (target.profile, target.memory_backend) {
+                    (ExecutionProfile::Real16, MemoryBackend::PhysicalBus) => {
+                        Module::new(relocade_interpreter::pc())
+                    }
+                    (
+                        ExecutionProfile::Protected(SegmentProfile::Flat32),
+                        MemoryBackend::HostPageTable,
+                    ) => Module::new(relocade_interpreter::flat32()),
+                    (profile, backend) => {
+                        let program = build_interpreter_with_memory(profile, backend)
                             .expect("build interpreter for the requested memory backend");
-                    Arc::new(Module::new(&program.compile().unwrap()))
-                }
+                        Module::new(&program.compile().unwrap())
+                    }
+                };
+                Arc::new(module)
             });
             Self {
                 module: Arc::clone(module),

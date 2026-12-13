@@ -76,7 +76,12 @@ impl<'a> BlockModule<'a> {
         guarantees: EntryGuarantees,
     ) -> Self {
         let mut program = Program::new();
-        let execution = ExecutionModule::declare(&mut program, compiler.target, guarantees);
+        let execution = ExecutionModule::declare(
+            &mut program,
+            compiler.target,
+            guarantees,
+            crate::runtime::CallDispatch::Resolve,
+        );
         Self {
             compiler,
             program,

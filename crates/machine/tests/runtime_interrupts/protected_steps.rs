@@ -19,7 +19,7 @@ pub(super) async fn one_instruction(cpu: &mut Cpu, code: &[u8], compiled: bool) 
         .unwrap();
     } else {
         cpu.install_module(
-            relocade_interpreter::module(ExecutionProfile::Real16),
+            relocade_interpreter::pc(),
             &[DispatchEntry {
                 key: 0x100,
                 export: "step",

@@ -86,7 +86,10 @@ fn interpreter_step_exposes_host_abis() {
             _ => {}
         }
     }
-    assert_eq!(tables, [("executionFunctions".into(), 2, None)]);
+    assert!(
+        tables.is_empty(),
+        "unexpected interpreter tables: {tables:?}"
+    );
     assert_eq!(
         memories,
         [
@@ -104,11 +107,11 @@ fn interpreter_step_exposes_host_abis() {
         [
             ("completeSegmentLoad", (vec![ValType::I32], vec![])),
             ("dispatch", (vec![], vec![ValType::I32; 4])),
+            ("dispatchCall", (vec![], vec![ValType::I32; 4])),
             (
                 "querySegmentDescriptor",
                 (vec![ValType::I32], vec![ValType::I32; 6])
             ),
-            ("resolveCall", (vec![], vec![ValType::I32; 2])),
             (
                 "resolveSegment",
                 (vec![ValType::I32; 2], vec![ValType::I32; 12])

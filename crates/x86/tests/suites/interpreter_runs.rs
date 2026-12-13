@@ -129,6 +129,51 @@ fn execution_boundaries(module: &TestModule) {
     );
 }
 
+#[test]
+fn only_near_calls_use_the_hosted_call_dispatch_import() {
+    let module = TestModule::interpreter_run_with_profile(SegmentProfile::Flat32);
+    let mut image = Image::new(&[
+        0xe8, 2, 0, 0, 0, // CALL 1007h
+        0xeb, 1,    // JMP 1008h
+        0xc3, // RET
+    ]);
+    image.map(9, 0x8000, true);
+    image.cpu.registers.esp = 0x9004;
+    image.cpu.instruction_count = 0;
+
+    let mut callee = image.cpu;
+    callee.eip = 0x1007;
+    callee.registers.esp = 0x9000;
+    callee.instruction_count = 1;
+    let mut caller = image.cpu;
+    caller.eip = 0x1005;
+    caller.instruction_count = 2;
+    let mut target = caller;
+    target.eip = 0x1008;
+    target.instruction_count = 3;
+    let steps = [
+        Step {
+            cpu: callee,
+            ram: &[(0x8000, &0x1005_u32.to_le_bytes())],
+            exit: Exit::DispatchCall(0x1007),
+        },
+        Step {
+            cpu: caller,
+            ram: &[],
+            exit: Exit::Dispatch(0x1005),
+        },
+        Step {
+            cpu: target,
+            ram: &[],
+            exit: Exit::Dispatch(0x1008),
+        },
+    ];
+    assert_eq!(
+        module.observe(&image.input(), steps.len()),
+        expected(&image, &steps)
+    );
+}
+
 fn repetition_progress(module: &TestModule) {
     for count in [0, 2] {
         let mut image = Image::new(&[0xb8, 42, 0, 0, 0, 0xf3, 0xa4, 0x89, 0xcb, 0xeb, 0, 0xf1]);

@@ -117,6 +117,7 @@ impl Image {
 pub(crate) enum Exit {
     Interpret,
     Dispatch(u32),
+    DispatchCall(u32),
     DivideError,
     BoundRangeExceeded,
     InvalidOpcode,
@@ -195,10 +196,13 @@ pub(crate) fn expected(image: &Image, steps: &[Step<'_>]) -> Observation {
                 });
                 ExecutionExit::Host(relocade_x86::HostExit::Return)
             }
-            Exit::Dispatch(eip) => {
+            Exit::Dispatch(eip) | Exit::DispatchCall(eip) => {
                 assert_eq!(step.cpu.eip, eip);
-                events.push(Event::Dispatch {
-                    snapshot: snapshot.clone(),
+                let snapshot = snapshot.clone();
+                events.push(if matches!(step.exit, Exit::DispatchCall(_)) {
+                    Event::DispatchCall { snapshot }
+                } else {
+                    Event::Dispatch { snapshot }
                 });
                 ExecutionExit::Host(relocade_x86::HostExit::Return)
             }
@@ -241,7 +245,7 @@ pub(crate) fn step_returns(expected: Observation) -> Observation {
     let mut source = expected.events.into_iter();
     let mut events = Vec::new();
     while let Some(event) = source.next() {
-        if let Event::Dispatch { snapshot } = event {
+        if let Event::Dispatch { snapshot } | Event::DispatchCall { snapshot } = event {
             let Some(Event::Return {
                 snapshot: returned_state,
                 ..
