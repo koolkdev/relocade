@@ -1293,7 +1293,10 @@ outputs use zero-extended 16-bit values. The six cache properties and
 
 Status zero supplies a complete normalized `SegmentRegister`. Failure statuses are
 architectural vectors 11 (#NP), 12 (#SS) or 13 (#GP); only their error code is used.
-Unknown statuses or invalid success records violate the host contract. Wasm owns
+A legal descriptor whose cache is incompatible with the running environment can
+return `abi::UNSUPPORTED_SEGMENT_LOAD`. Execution stops at the original instruction
+with `UnsupportedInstruction` and the prior cache intact. Unknown statuses or
+invalid success records violate the host contract. Wasm owns
 the instruction's remaining checks, cache commitment, retirement and fault exit.
 Resolving CS does not validate a transfer's target offset. Gates and privilege
 transitions cannot be loaded through this resolver.

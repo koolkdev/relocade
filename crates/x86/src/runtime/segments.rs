@@ -41,12 +41,13 @@ impl HostedDescriptors {
 
     /// The host reads only canonical table registers and dedicated descriptor
     /// bytes. Other CPU fields need not be published. Resolution does not change
-    /// state; status zero succeeds and other statuses are segment-fault vectors.
+    /// state. A legal but incompatible load stops separately from a segment fault.
     pub(crate) fn resolve_segment(
         self,
         body: &mut BlockBuilder<'_>,
         segment: Segment,
         selector: &Val<I16>,
+        on_unsupported: impl Fn(BlockBuilder<'_>) -> Result<(), BuildError>,
         on_fault: impl Fn(BlockBuilder<'_>, ExceptionValues) -> Result<(), BuildError>,
     ) -> Result<SegmentResolutionValues, BuildError> {
         let (
@@ -71,6 +72,7 @@ impl HostedDescriptors {
                 ExceptionVector::SegmentNotPresent as u32,
                 ExceptionVector::StackFault as u32,
                 ExceptionVector::GeneralProtection as u32,
+                crate::abi::UNSUPPORTED_SEGMENT_LOAD,
             ];
             fault.switch(&status, &vectors, |arm, vector| {
                 let error_code = error_code.clone();
@@ -84,6 +86,7 @@ impl HostedDescriptors {
                     Some(vector) if vector == ExceptionVector::GeneralProtection as u32 => {
                         ExceptionValues::general_protection(error_code)
                     }
+                    Some(crate::abi::UNSUPPORTED_SEGMENT_LOAD) => return on_unsupported(arm),
                     _ => return arm.trap(),
                 };
                 on_fault(arm, exception)

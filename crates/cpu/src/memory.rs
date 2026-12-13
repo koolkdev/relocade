@@ -1,13 +1,15 @@
 use crate::{Error, Result};
-use relocade_wasm_runtime::{SharedMemory, WasmSharedMemory};
-use relocade_x86::page_table;
+use relocade_wasm_runtime::{
+    Memory, SharedMemory, WasmBackend, WasmMemoryAccess, WasmRuntime, WasmSharedMemory,
+};
+use relocade_x86::{abi, page_table};
 
 /// Contiguous writable guest RAM with an identity mapping. Clones share the
 /// same allocation. Perform host edits while all users of the memory are stopped.
 #[derive(Clone)]
 pub struct AddressSpace {
     pub(crate) backing: SharedMemory,
-    pub(crate) size: u64,
+    size: u64,
 }
 
 impl AddressSpace {
@@ -22,6 +24,18 @@ impl AddressSpace {
             backing: SharedMemory::new(pages, pages)?,
             size,
         })
+    }
+
+    /// Each Wasm runtime imports the same guest backing. The immutable identity
+    /// mapping is reconstructed locally, leaving the unused tail unmapped.
+    pub(crate) fn page_table(&self, runtime: &mut WasmRuntime) -> Result<Memory> {
+        let table = runtime.create_memory(abi::PAGE_TABLE)?;
+        let entries: Vec<_> = (0..self.size)
+            .step_by(page_table::PAGE_BYTES as usize)
+            .flat_map(|address| page_table::encode_entry(address as u32, true).unwrap())
+            .collect();
+        runtime.memory(&table).write(0, &entries);
+        Ok(table)
     }
 
     fn check_range(&self, address: u32, len: usize) -> Result<()> {
