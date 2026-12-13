@@ -54,9 +54,8 @@ impl SegmentRegister {
                 (segment != Segment::Cs
                     || CpuMode::Protected.privilege_level(self.selector) == PrivilegeLevel::Ring3)
                     && crate::segment::profile::assumptions(
-                        profile.into(),
+                        crate::EntryAssumptions::from(profile),
                         segment,
-                        Some(SegmentDefaultSize::for_profile(profile.into())),
                     )
                     .iter()
                     .all(|requirement| {

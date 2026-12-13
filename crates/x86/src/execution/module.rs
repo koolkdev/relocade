@@ -51,7 +51,7 @@ impl ExecutionModule {
             MemoryBackend::PhysicalBus,
             CpuModel::default(),
             true,
-            EntryGuarantees::pc(),
+            EntryGuarantees::for_target(crate::EntryAssumptions::LIVE),
         );
         module.declare_real_mode_interrupt(program);
         module

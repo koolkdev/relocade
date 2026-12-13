@@ -12,7 +12,10 @@ use std::sync::LazyLock;
 fn interpreter() -> &'static TestModule {
     static MODULE: LazyLock<TestModule> = LazyLock::new(|| {
         let target = crate::Compiler::new(SegmentProfile::Segmented32).target();
-        let guarantees = crate::profile::EntryGuarantees::new(target, None);
+        let guarantees = crate::profile::EntryGuarantees::for_target(crate::EntryAssumptions {
+            code_default_size: None,
+            ..target.into()
+        });
         let bytes = super::super::build(target, guarantees)
             .unwrap()
             .compile()
