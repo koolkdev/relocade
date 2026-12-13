@@ -1,5 +1,22 @@
 //! Standalone hosted x86 execution. Each CPU owns its architectural state.
-//! CPUs in the same process can share an [`AddressSpace`].
+//! CPUs in the same process can share an [`AddressSpace`]. The host chooses
+//! when to enter each CPU and handles exits with the guest stopped.
+//!
+//! ```
+//! use relocade_cpu::{AddressSpace, Cpu, HostedConfig};
+//! use relocade_x86::ExecutionExit;
+//!
+//! # async fn example() -> relocade_cpu::Result<()> {
+//! let memory = AddressSpace::new(4096)?;
+//! memory.write(0, &[0x40, 0xeb, 0xfd])?; // INC EAX / JMP 0
+//! let mut cpu = Cpu::hosted(&memory, HostedConfig::default()).await?;
+//! assert_eq!(cpu.run_for(10), ExecutionExit::BudgetExhausted);
+//! assert_eq!(cpu.snapshot().registers.eax, 5);
+//! # Ok(())
+//! # }
+//! # #[cfg(not(target_arch = "wasm32"))]
+//! # pollster::block_on(example()).unwrap();
+//! ```
 #![forbid(unsafe_code)]
 
 mod config;
@@ -8,7 +25,7 @@ mod execution;
 mod memory;
 
 pub use config::HostedConfig;
-pub use execution::Cpu;
+pub use execution::{Cpu, ExecutionInterrupt};
 pub use memory::AddressSpace;
 
 use std::fmt;

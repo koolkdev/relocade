@@ -1,8 +1,11 @@
+mod controls;
 mod hosted;
+
+pub use controls::ExecutionInterrupt;
 
 use crate::{Error, Result};
 use relocade_wasm_runtime::{Function, SharedMemory, WasmRuntime, WasmSharedMemory};
-use relocade_x86::{abi, CpuState, EntryAssumptions, ExecutionContext, ExecutionExit};
+use relocade_x86::{abi, CpuState, EntryAssumptions, ExecutionContext};
 use std::mem::offset_of;
 
 const STATE: u32 = offset_of!(ExecutionContext, cpu) as u32;
@@ -33,16 +36,6 @@ impl Cpu {
         state.instruction_count = self.context.load(COUNT);
         self.context.write(STATE, &state.to_bytes());
         Ok(())
-    }
-
-    /// Executes one instruction, publishing its effects or its restart state.
-    pub fn step(&mut self) -> ExecutionExit {
-        self.step.call(&mut self.runtime, ())
-    }
-
-    /// Runs through guest branches until the interpreter reports an exit.
-    pub fn run(&mut self) -> ExecutionExit {
-        self.run.call(&mut self.runtime, ())
     }
 }
 
