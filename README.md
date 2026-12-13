@@ -29,6 +29,7 @@ the crates are not published.
 | [relocade-wasm-runtime](crates/wasm-runtime/src/lib.rs) | Native and browser Wasm compilation, linking, memory and host bindings. |
 | [relocade-workers](crates/workers/src/lib.rs) | Native and browser workers, resource transfer and pools using caller-supplied threads. |
 | [relocade-time](crates/time/src/lib.rs) | Integer timestamps, tick rates and periodic schedules. |
+| [relocade-cpu](crates/cpu/src/lib.rs) | Hosted x86 CPU state and shared linear address spaces. |
 | [relocade-machine](crates/machine/src/lib.rs) | CPU views, execution, dispatch, hooks and worker tasks. |
 | [relocade-pc](crates/pc/README.md) | PC hardware wiring, memory map and BIOS-initialized CPU. |
 | [relocade-vga](crates/vga/README.md) | VGA text registers, fixed timing, immutable captures and programmable GPU text decoding. |
