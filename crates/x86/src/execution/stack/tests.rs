@@ -16,8 +16,12 @@ fn instruction(bytes: &[u8]) -> TestModule {
     let target = Compiler::new(SegmentProfile::Segmented16)
         .with_memory_backend(MemoryBackend::PhysicalBus)
         .target();
-    let module =
-        ExecutionModule::declare(&mut program, target, EntryGuarantees::for_target(target));
+    let module = ExecutionModule::declare(
+        &mut program,
+        target,
+        EntryGuarantees::for_target(target),
+        crate::runtime::CallDispatch::Import,
+    );
     let decoded = SnapshotInstruction::decode(bytes, 0x1000, SegmentDefaultSize::Bits16).unwrap();
     let function = program.function::<crate::abi::ExecutionSignature>(move |body, ()| {
         let mut execution = module.builder(body, 0x1000)?;

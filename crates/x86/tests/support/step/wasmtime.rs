@@ -99,28 +99,36 @@ impl TestModule {
         let dispatch_return = Layout::<crate::ExecutionExit>::into_tuple(
             crate::ExecutionExit::lower(input.dispatch_return),
         );
-        let dispatch_guest_before = guest_before.clone();
-        let dispatch_machine_before = machine_before.clone();
-        let dispatch_guest = guest.clone();
-        let dispatch_cpu = cpu.clone();
+        let observe_transfer = |event: fn(Snapshot) -> Event| {
+            let guest_before = guest_before.clone();
+            let machine_before = machine_before.clone();
+            let guest = guest.clone();
+            let cpu = cpu.clone();
+            move |mut caller: Caller<'_, ExecutionEvents>| {
+                let snapshot = Snapshot {
+                    cpu: cpu.read(0, cpu_len),
+                    guest: observe_guest.then(|| changes(&guest_before, &guest.read(0, 65536))),
+                };
+                let unchanged = machine_before
+                    .as_ref()
+                    .is_none_or(|before| &**before == machine.data(&caller));
+                caller.data_mut().machine_unchanged &= unchanged;
+                caller.data_mut().events.push(event(snapshot));
+                dispatch_return
+            }
+        };
         linker
             .func_wrap(
                 "relocade",
                 "dispatch",
-                move |mut caller: Caller<'_, ExecutionEvents>| {
-                    let snapshot = Snapshot {
-                        cpu: dispatch_cpu.read(0, cpu_len),
-                        guest: observe_guest.then(|| {
-                            changes(&dispatch_guest_before, &dispatch_guest.read(0, 65536))
-                        }),
-                    };
-                    let unchanged = dispatch_machine_before
-                        .as_ref()
-                        .is_none_or(|before| &**before == machine.data(&caller));
-                    caller.data_mut().machine_unchanged &= unchanged;
-                    caller.data_mut().events.push(Event::Dispatch { snapshot });
-                    dispatch_return
-                },
+                observe_transfer(|snapshot| Event::Dispatch { snapshot }),
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                "relocade",
+                "dispatchCall",
+                observe_transfer(|snapshot| Event::DispatchCall { snapshot }),
             )
             .unwrap();
         let callee_eip = input.call_target.as_ref().map(|(eip, _)| *eip);
@@ -236,28 +244,11 @@ impl TestModule {
                 .unwrap();
         } else {
             // This callback probes the restart boundary without executing it.
-            let handoff_guest_before = guest_before.clone();
-            let handoff_machine_before = machine_before.clone();
-            let handoff_guest = guest.clone();
-            let handoff_cpu = cpu.clone();
             linker
                 .func_wrap(
                     "relocade",
                     "interpret",
-                    move |mut caller: Caller<'_, ExecutionEvents>| {
-                        let snapshot = Snapshot {
-                            cpu: handoff_cpu.read(0, cpu_len),
-                            guest: observe_guest.then(|| {
-                                changes(&handoff_guest_before, &handoff_guest.read(0, 65536))
-                            }),
-                        };
-                        let unchanged = handoff_machine_before
-                            .as_ref()
-                            .is_none_or(|before| &**before == machine.data(&caller));
-                        caller.data_mut().machine_unchanged &= unchanged;
-                        caller.data_mut().events.push(Event::Interpret { snapshot });
-                        dispatch_return
-                    },
+                    observe_transfer(|snapshot| Event::Interpret { snapshot }),
                 )
                 .unwrap();
         }

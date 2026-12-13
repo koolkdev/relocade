@@ -99,7 +99,11 @@ fn build(
     let mut program = Program::new();
     // Both budget policies share the interpreter. Disabled targets keep the
     // live allowance zero; snapshot compilation alone omits the checks.
-    let execution = ExecutionModule::declare(&mut program, target, entry_guarantees);
+    let calls = match target.profile {
+        ExecutionProfile::Real16 => crate::runtime::CallDispatch::Resolve,
+        ExecutionProfile::Protected(_) => crate::runtime::CallDispatch::Import,
+    };
+    let execution = ExecutionModule::declare(&mut program, target, entry_guarantees, calls);
     define_interpreter(program, execution)
 }
 

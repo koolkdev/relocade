@@ -64,15 +64,13 @@ CPU/device runner, execution ownership and input delivery for an interactive emb
 
 ## Build and test
 
-Cargo generates four interpreter modules on the build host, one for each execution
-profile. Function placement and emission share a worker pool bounded by available
-Cargo jobserver slots and host parallelism; construction remains serial. Each
-module exports `step` and `run`. `relocade-interpreter::module(profile)`
-returns their embedded Wasm bytes, and `Cpu::new` uses them in both native and
-web builds. Starting a guest does not regenerate the interpreter. The backend
-still compiles the portable Wasm to native code when loading it. The asset crate's
-only runtime dependency is `relocade-x86-profile`, which owns the shared profile
-types; code generation and compiler workers are build dependencies.
+The `pc` and `flat32` features of `relocade-interpreter` select the Wasm
+modules that Cargo generates on the build host. The live PC interpreter reads
+the current mode and loaded segment caches. The hosted Flat32 interpreter uses
+a host page table. Each exports `step` and `run`. Both native and browser
+runtimes load the same portable bytes. Code generation and compiler workers
+are build dependencies. The x86 test harness generates other profiles on demand
+and reuses them across tests.
 
 `relocade_x86::build_interpreter(profile)` constructs a `Program` containing both
 entry exports. The caller compiles that program once and selects an export when
@@ -96,8 +94,8 @@ available without an executor.
 
 `backend.compiler()` returns an independent `WasmCompiler` handle. Its
 `compile(bytes)` method compiles any module without borrowing the backend's live
-instances or host state. Cpu startup retains only the four interpreter assets
-in a shared `ModuleCache`, using that same compilation method on a cache miss.
+instances or host state. CPU startup looks up the selected interpreter in a
+shared `ModuleCache`, using that same compilation method on a cache miss.
 Dispatcher and guest modules go directly to `compile`.
 Backends provide optional cache storage through `module_cache()` and share it only
 with compatible engines. Native backends share a Wasmtime engine and cache within

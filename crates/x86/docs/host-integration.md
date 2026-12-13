@@ -32,7 +32,12 @@ caches at entry, including CS.D for decode and SS.B for stack addressing. It
 supports canonical real mode and protected user execution with preloaded segment
 caches and guest paging disabled. When a protected instruction needs a guest
 descriptor-table lookup, the PC interpreter currently returns `UnsupportedInstruction`
-with the instruction's starting EIP and first opcode byte.
+with the instruction's starting EIP.
+
+Select the `pc` or `flat32` Cargo feature to generate the interpreter used by
+a runtime. `relocade_interpreter::flat32()` supplies hosted 32-bit code.
+The x86 tests generate other profiles on demand and cache them by profile and
+memory backend. Cargo combines feature requests when consumers build together.
 
 `build_interpreter(profile)` builds a specialized interpreter on the physical bus
 for Real16 or the host page table for a protected profile.
@@ -579,14 +584,20 @@ Snapshot modules retain the imports their instructions need. Protected segment l
 `resolveSegment` and `completeSegmentLoad`, and LAR/LSL/VERR/VERW require `querySegmentDescriptor`. Blocks
 with specialization guards require `interpret`. Hosts should use the generated
 module's import list when instantiating it.
+
+Hosted protected-mode interpreters tail-call `dispatchCall` after a completed
+near CALL. Jumps, returns and protected-mode far calls use `dispatch`. Both
+imports have the signature `() -> ExecutionExit` and read the published CPU
+state. The host can bind both to the same function or observe calls separately.
+A step or a checkpoint that stops execution skips both imports.
+
 Callable dispatch imports `executionEntries` and the `executionFunctions`
-function table, plus `callProfile` for unresolved destinations. Interpreters use
-`resolveCall` and `executionFunctions` for near calls, Real16 far calls and
-Real16 software interrupts. A software interrupt uses the handler CS:IP read
-from the live IVT. A hit enters the installed binding. A Real16 miss records
+function table, plus `callProfile` for unresolved destinations. The PC and Real16
+interpreters use `resolveCall` and `executionFunctions` for near calls, Real16
+far calls and Real16 software interrupts. A software interrupt uses the handler
+CS:IP read from the live IVT. A hit enters the installed binding. A Real16 miss records
 the destination and enters the interpreter. Single-step, interrupt and budget
-stops before lookup skip that sample. Protected-mode far calls retain ordinary
-dispatch across CS context changes. External interrupt and far-call entries
+stops before lookup skip that sample. External interrupt and far-call entries
 return after preparing the frame, before guest dispatch.
 
 `CallProfileFull` requests collection before another sample can be recorded.

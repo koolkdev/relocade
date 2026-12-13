@@ -14,7 +14,7 @@ relocade-compiler = { path = "../compiler" }
 [dev-dependencies]
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 pollster = "=1.0.1"
-relocade-interpreter = { path = "../interpreter" }
+relocade-interpreter = { path = "../interpreter", features = ["pc", "flat32"] }
 relocade-workers = { path = "../workers" }
 relocade-compiler = { path = "../compiler", features = ["workers"] }
 relocade-test-support.workspace = true

@@ -6,7 +6,7 @@ mod physical;
 
 #[test]
 fn serial_and_parallel_compilation_match_the_embedded_interpreter() {
-    let profile = SegmentProfile::Segmented16;
+    let profile = SegmentProfile::Flat32;
     let serial = build_interpreter(profile).unwrap().compile().unwrap();
     let (pool, executor) = relocade_workers::Pool::new(vec![
         relocade_workers::Thread::new(),
@@ -22,7 +22,7 @@ fn serial_and_parallel_compilation_match_the_embedded_interpreter() {
     }));
     assert!(serial == parallel, "executor choice preserves the module");
     assert!(
-        serial == relocade_interpreter::module(profile.into()),
+        serial == relocade_interpreter::flat32(),
         "build artifact matches fresh generation"
     );
 }

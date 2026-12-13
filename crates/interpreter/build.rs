@@ -25,17 +25,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (pool, executor) = Pool::new(threads)?;
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let ((), result) = pollster::block_on(join(pool.run(), async move {
-        for (name, profile) in [
-            ("flat32", SegmentProfile::Flat32),
-            ("segmented32", SegmentProfile::Segmented32),
-            ("segmented16", SegmentProfile::Segmented16),
-        ] {
-            let program = build_interpreter(profile)?;
-            let bytes = program.compile_with(&executor).await?;
-            fs::write(out.join(format!("{name}.wasm")), bytes)?;
+        if cfg!(feature = "flat32") {
+            let flat = build_interpreter(SegmentProfile::Flat32)?
+                .compile_with(&executor)
+                .await?;
+            fs::write(out.join("flat32.wasm"), flat)?;
         }
-        let pc = build_pc_interpreter()?.compile_with(&executor).await?;
-        fs::write(out.join("pc.wasm"), pc)?;
+        if cfg!(feature = "pc") {
+            let pc = build_pc_interpreter()?.compile_with(&executor).await?;
+            fs::write(out.join("pc.wasm"), pc)?;
+        }
         Ok::<(), Box<dyn Error>>(())
     }));
     result
