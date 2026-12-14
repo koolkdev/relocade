@@ -47,6 +47,7 @@ impl DecodeContinuation {
 pub(crate) struct RuntimeDecoder {
     module: ExecutionModule,
     entry: Func,
+    exact: Func,
     opcode_handlers: DecodeHandlers,
     primary_modrm_memory_handlers: DecodeHandlers,
     extended_modrm_memory_handlers: DecodeHandlers,
@@ -66,7 +67,7 @@ impl RuntimeDecoder {
     pub(crate) fn new(
         program: &mut Program,
         module: ExecutionModule,
-        before_next_instruction: impl Fn(&mut BlockBuilder<'_>) -> Result<(), BuildError>
+        before_instruction: impl Fn(&mut BlockBuilder<'_>, &Val<I32>, bool) -> Result<(), BuildError>
             + Send
             + Sync
             + 'static,
@@ -79,7 +80,7 @@ impl RuntimeDecoder {
             + Sync
             + 'static,
     ) -> Result<Arc<Self>, BuildError> {
-        let before_next_instruction = Arc::new(before_next_instruction);
+        let before_instruction = Arc::new(before_instruction);
         let complete_instruction = Arc::new(complete_instruction);
         let signature = Signature {
             parameters: vec![Type::I1],
@@ -91,6 +92,7 @@ impl RuntimeDecoder {
         let decoder = Arc::new(Self {
             module,
             entry,
+            exact,
             opcode_handlers: DecodeHandlers::declare(program, DecodePoint::Opcode, true),
             primary_modrm_memory_handlers: DecodeHandlers::declare(
                 program,
@@ -134,7 +136,7 @@ impl RuntimeDecoder {
             )?;
         }
         {
-            let before_next_instruction = before_next_instruction.clone();
+            let before_instruction = before_instruction.clone();
             let complete_instruction = complete_instruction.clone();
             decoder.opcode_handlers.define(
                 program,
@@ -147,7 +149,7 @@ impl RuntimeDecoder {
                             cursor,
                             &opcode,
                             &code_default_is_32_bit,
-                            &*before_next_instruction,
+                            &*before_instruction,
                             &*complete_instruction,
                         )
                     } else {
@@ -167,12 +169,11 @@ impl RuntimeDecoder {
         }
         for (function, after_instruction) in [(entry, false), (completed, true)] {
             let decoder = decoder.clone();
-            let before_next_instruction = before_next_instruction.clone();
+            let before_instruction = before_instruction.clone();
             program.define(function, move |mut body| {
-                if after_instruction {
-                    before_next_instruction(&mut body)?;
-                }
-                decoder.start(body, exact)
+                let start = decoder.fetch().eip(&mut body)?;
+                before_instruction(&mut body, &start, after_instruction)?;
+                decoder.start(body, &start)
             })?;
         }
         let exact_decoder = decoder.clone();
@@ -215,12 +216,11 @@ impl RuntimeDecoder {
 
     /// Both initial entry and helper completion fetch directly, avoiding a second
     /// tail call on prefixed instructions. Exact fallback retains the policy.
-    fn start(&self, mut body: BlockBuilder<'_>, exact: Func) -> Result<(), BuildError> {
+    fn start(&self, mut body: BlockBuilder<'_>, start: &Val<I32>) -> Result<(), BuildError> {
         let mut fetch = self.fetch();
-        let start = fetch.eip(&mut body)?;
-        let direct = fetch.direct_window(&mut body, &start)?;
-        body.if_(&direct.unavailable, |body| Self::resume(body, exact))?;
-        self.decode(body, fetch, &start, Some(&direct.physical))
+        let direct = fetch.direct_window(&mut body, start)?;
+        body.if_(&direct.unavailable, |body| Self::resume(body, self.exact))?;
+        self.decode(body, fetch, start, Some(&direct.physical))
     }
 
     /// `physical_start` supplies the proven contiguous instruction window.

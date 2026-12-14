@@ -1,6 +1,6 @@
 use futures_util::future::join;
 use relocade_workers::{Pool, Thread};
-use relocade_x86::{build_interpreter, build_pc_interpreter, SegmentProfile};
+use relocade_x86::{build_hosted_interpreter, build_pc_interpreter};
 use std::{env, error::Error, fs, path::PathBuf, thread};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -26,9 +26,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let ((), result) = pollster::block_on(join(pool.run(), async move {
         if cfg!(feature = "flat32") {
-            let flat = build_interpreter(SegmentProfile::Flat32)?
-                .compile_with(&executor)
-                .await?;
+            let flat = build_hosted_interpreter()?.compile_with(&executor).await?;
             fs::write(out.join("flat32.wasm"), flat)?;
         }
         if cfg!(feature = "pc") {

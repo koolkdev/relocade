@@ -51,6 +51,19 @@ pub const EXECUTION_FUNCTIONS: Table<ExecutionSignature> =
 
 /// Standalone dispatch tail-calls the interpreter's run export through slot zero.
 pub const INTERPRETER_RUN: Table<ExecutionSignature> = Table::new("relocade", "interpreterRun", 1);
+/// Sparse index of host exit bindings keyed by the full EIP.
+pub const HOST_EXIT_INDEX: Memory = Memory {
+    shared: true,
+    maximum: Some(crate::host_exits::MAX_PAGES),
+    ..Memory::new(
+        "relocade",
+        "hostExitIndex",
+        crate::host_exits::DIRECTORY_BYTES / 65536,
+    )
+};
+/// Return the host exit after the dispatcher confirms a binding at this EIP.
+pub const BOUND_HOST_EXIT: Function<fn(u32) -> crate::ExecutionExit> =
+    Function::new("relocade", "boundHostExit");
 
 pub const DISPATCH: Function<ExecutionSignature> = Function::new("relocade", "dispatch");
 /// Hosted near calls enter here after publishing the callee state and checking

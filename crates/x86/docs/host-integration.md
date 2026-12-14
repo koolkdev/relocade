@@ -128,8 +128,8 @@ at 32 bits; the instruction count wraps at 64 bits. A taken transfer checks its
 segment target before committing instruction effects; fetching the destination
 belongs to the next entry.
 
-The host chooses whether dispatch enters more code or returns control. Interpreter
-`run` continues inside Wasm until a branch, segment load, POPF/POPFD, port I/O or
+The embedding chooses whether dispatch enters more code or returns control.
+Interpreter `run` dispatches after a branch, segment load, POPF/POPFD, port I/O or
 serializing instruction completes.
 It uses the same instruction boundary as snapshot compilation: conditional branches end
 execution on both outcomes. Earlier instructions remain published if a later
@@ -571,10 +571,11 @@ have a maximum no larger than that and enough initial capacity for all backing.
 | `guest` | 1 | Guest backing bytes for the selected memory model. |
 | `machine` | 64 | Host-managed linear page table at byte zero. |
 | `physicalMap` | 129 | Flat 32-bit physical routing table followed by the A20 mask. |
+| `hostExitIndex` | 4 | Shared index of Flat32 host exit bindings, with a maximum of 8196 pages. |
 | `executionEntries` | 1 | Execution-address table. |
 | `callProfile` | 1 | Bounded CPU-local call observations, drained while execution is stopped. |
 
-Interpreters import `executionContext`, `guest` and `dispatch`. The host page
+Interpreters import `executionContext` and `guest`. The host page
 table backend imports `machine`. The physical bus backend imports `physicalMap`
 and the MMIO callbacks. Stores to tracked RAM call `writeCode`. The host repairs
 affected compiled bindings before this callback returns. Hosted protected segment
@@ -585,11 +586,18 @@ Snapshot modules retain the imports their instructions need. Protected segment l
 with specialization guards require `interpret`. Hosts should use the generated
 module's import list when instantiating it.
 
-Hosted protected-mode interpreters tail-call `dispatchCall` after a completed
+With external dispatch, protected-mode interpreters tail-call `dispatchCall` after a completed
 near CALL. Jumps, returns and protected-mode far calls use `dispatch`. Both
 imports have the signature `() -> ExecutionExit` and read the published CPU
 state. The host can bind both to the same function or observe calls separately.
 A step or a checkpoint that stops execution skips both imports.
+
+The [hosted Flat32 interpreter](crate::build_hosted_interpreter) checks the
+published EIP against the [host exit index](crate::host_exits) before decoding
+each instruction, including on entry, step and fallthrough.
+A bound address ends the block and returns `boundHostExit(eip)` directly.
+Single-step still stops after the preceding instruction. Bindings leave guest
+code readable and unchanged. Update them while all users are stopped.
 
 Callable dispatch imports `executionEntries` and the `executionFunctions`
 function table, plus `callProfile` for unresolved destinations. The PC and Real16
@@ -1185,8 +1193,8 @@ A software INT or CALL executes normally as
 that successor, including its frame and flag effects. A host service reached
 through the transfer has completed the protected instruction.
 
-Host entries at the immediate protected successor are currently unsupported:
-STEP executes the guest bytes at that address without
+The Real16 driver does not support service hooks at the immediate protected
+successor. STEP executes the guest bytes at that address without
 consulting service registrations. Reach host services through normal guest
 control transfers instead. Support for a direct entry that can await without
 retiring the successor is tracked in
@@ -1422,12 +1430,15 @@ These entries currently return four Wasm `i32` values. Embeddings should bind
 host agree on the layout; enum tags are independent of architectural vector numbers.
 There is no manually packed exit word or restriction to a 16-bit error code.
 
-Host control flow is grouped under `ExecutionExit::Host(HostExit)`. Generated
-host entries return `ExecutionExit::Host(HostExit::Call { service_id })` with a
-runtime-owned service ID and CPU state already published. IDs identify handler
-slots independently of guest entry addresses. The CPU owns the
-handler registry and consumes this exit internally: Wasm returns before Rust
-invokes the handler. Entries have no service callback import. Reentering
+Host control flow is grouped under `ExecutionExit::Host(HostExit)`.
+In `relocade-cpu`, `AddressSpace::bind_host_exit` binds a mapped instruction
+address to a `HostExit`. The raw CPU returns the bound exit before any service
+handler runs. `AddressSpace::unbind_host_exit` restores ordinary execution at
+that address. A `HostExit::Call { service_id }` identifies the service
+independently of the guest address. CPU state is already published.
+
+In `relocade-machine`, the CPU owns the handler registry and consumes the
+call exit internally. Wasm returns before Rust invokes the handler. Reentering
 dispatch after a hook uses the live published CPU state; hooks do not
 retire guest instructions. An ID without a registered handler is a
 programming error.
@@ -1448,7 +1459,7 @@ futures may be local to the CPU's thread and need not be `Send` or `Sync`.
 ordinary async Rust handler; `Hook::block` builds or imports a Wasm block with the
 common execution signature. Each address is independently replaceable,
 including exports supplied to `Cpu::install_module`; the last declaration at a
-repeated address wins. Replacing a host entry releases its old handler captures.
+repeated address wins. Replacing a host hook releases its old handler captures.
 An environment replaces a service by supplying all of its related entries again.
 A low-level overwrite changes only its address, even when entries share a module.
 

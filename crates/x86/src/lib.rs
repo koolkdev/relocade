@@ -32,6 +32,7 @@ mod exception;
 mod execution;
 mod flags;
 mod floating;
+pub mod host_exits;
 mod instruction;
 mod interpreter;
 mod memory;
@@ -70,7 +71,10 @@ pub use compile::{
 pub use decode::SnapshotInstruction;
 pub use exception::{Exception, ExceptionCase, ExceptionValues, ExceptionVector};
 pub use instruction::{CallTarget, InstructionFlow, MAX_INSTRUCTION_BYTES};
-pub use interpreter::{build_interpreter, build_interpreter_with_memory, build_pc_interpreter};
+pub use interpreter::{
+    build_hosted_interpreter, build_interpreter, build_interpreter_with_memory,
+    build_pc_interpreter,
+};
 pub use memory::{page_table, MmioHandlerId, PhysicalMapError, PhysicalMapping, PhysicalMemoryMap};
 pub use processor::{CpuFeature, CpuModel};
 pub use profile::{

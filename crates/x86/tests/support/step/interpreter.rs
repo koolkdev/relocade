@@ -50,10 +50,7 @@ impl TestModule {
                     (ExecutionProfile::Real16, MemoryBackend::PhysicalBus) => {
                         Module::new(relocade_interpreter::pc())
                     }
-                    (
-                        ExecutionProfile::Protected(SegmentProfile::Flat32),
-                        MemoryBackend::HostPageTable,
-                    ) => Module::new(relocade_interpreter::flat32()),
+                    // Observe each guest transfer through the public dispatch imports.
                     (profile, backend) => {
                         let program = build_interpreter_with_memory(profile, backend)
                             .expect("build interpreter for the requested memory backend");

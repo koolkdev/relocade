@@ -4,7 +4,7 @@ use crate::{
 };
 use relocade_compiler::abi;
 use std::sync::atomic::{AtomicU8, Ordering};
-use wasmtime::{AsContext, AsContextMut, Extern, MemoryType};
+use wasmtime::{AsContextMut, Extern, MemoryType};
 
 /// A private store memory or an independently owned shared memory.
 #[derive(Clone)]
@@ -18,6 +18,21 @@ pub enum Memory {
 pub struct SharedMemory(wasmtime::SharedMemory);
 
 impl SharedMemory {
+    /// Grow the allocation to at least this many bytes, preserving existing data.
+    pub fn ensure_size(&self, byte_len: u64) -> Result<()> {
+        let pages = byte_len.div_ceil(65536);
+        let current = self.0.size();
+        if pages > current {
+            if let Err(error) = self.0.grow(pages - current) {
+                // Another owner may have grown the memory since the size check.
+                if self.0.size() < pages {
+                    return Err(Error::new("grow Wasm memory", error));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Allocates zeroed shared memory independently of a runtime, in 64-KiB pages.
     pub fn new(minimum: u32, maximum: u32) -> Result<Self> {
         let memory_type = MemoryType::builder()
@@ -90,28 +105,18 @@ impl Memory {
     }
 
     pub(super) fn ensure_size(&self, mut store: impl AsContextMut, byte_len: u64) -> Result<()> {
+        let memory = match self {
+            Self::Private(memory) => memory,
+            Self::Shared(memory) => return memory.ensure_size(byte_len),
+        };
         let pages = byte_len.div_ceil(65536);
-        let current = self.size(&store);
+        let current = memory.size(&store);
         if pages > current {
-            let growth = match self {
-                Self::Private(memory) => memory.grow(&mut store, pages - current),
-                Self::Shared(memory) => memory.0.grow(pages - current),
-            };
-            // Another owner may have grown shared memory since the size check.
-            if let Err(error) = growth {
-                if self.size(&store) < pages {
-                    return Err(Error::new("grow Wasm memory", error));
-                }
-            }
+            memory
+                .grow(&mut store, pages - current)
+                .map_err(|error| Error::new("grow Wasm memory", error))?;
         }
         Ok(())
-    }
-
-    fn size(&self, store: impl AsContext) -> u64 {
-        match self {
-            Self::Private(memory) => memory.size(store),
-            Self::Shared(memory) => memory.0.size(),
-        }
     }
 
     pub(super) fn as_extern(&self) -> Extern {

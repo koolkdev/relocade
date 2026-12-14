@@ -3,8 +3,8 @@
 use relocade_compiler::{BuildError, Program};
 
 use crate::{
-    decode::RuntimeDecoder, execution::ExecutionModule, profile::EntryGuarantees, state::State,
-    ExecutionProfile, ExecutionTarget, MemoryBackend,
+    decode::RuntimeDecoder, execution::ExecutionModule, host_exits::HostExitLookup,
+    profile::EntryGuarantees, state::State, ExecutionProfile, ExecutionTarget, MemoryBackend,
 };
 
 /// Builds one interpreter program exporting both `run` and `step`.
@@ -76,7 +76,7 @@ pub fn build_interpreter(profile: impl Into<ExecutionProfile>) -> Result<Program
 pub fn build_pc_interpreter() -> Result<Program, BuildError> {
     let mut program = Program::new();
     let execution = ExecutionModule::pc_interpreter(&mut program);
-    define_interpreter(program, execution)
+    define_interpreter(program, execution, None)
 }
 
 /// Builds the same `run` and `step` entries as [`build_interpreter`] with explicit
@@ -104,25 +104,51 @@ fn build(
         ExecutionProfile::Protected(_) => crate::runtime::CallDispatch::Import,
     };
     let execution = ExecutionModule::declare(&mut program, target, entry_guarantees, calls);
-    define_interpreter(program, execution)
+    define_interpreter(program, execution, None)
+}
+
+/// Build the hosted Flat32 interpreter. A host exit binding stops execution
+/// at the exact EIP, including on entry, step and fallthrough.
+pub fn build_hosted_interpreter() -> Result<Program, BuildError> {
+    let mut program = Program::new();
+    let target = ExecutionTarget::from(crate::SegmentProfile::Flat32);
+    let execution = ExecutionModule::declare(
+        &mut program,
+        target,
+        EntryGuarantees::for_target(target),
+        crate::runtime::CallDispatch::Import,
+    );
+    let exits = HostExitLookup::declare(&mut program);
+    define_interpreter(program, execution, Some(exits))
 }
 
 fn define_interpreter(
     mut program: Program,
     execution: ExecutionModule,
+    host_exits: Option<HostExitLookup>,
 ) -> Result<Program, BuildError> {
     execution.export_entries(&mut program)?;
-    let before_cpu = execution.cpu.clone();
+    let cpu = execution.cpu.clone();
     let decoder = RuntimeDecoder::new(
         &mut program,
         execution.clone(),
-        move |body| {
-            let single_step = RuntimeDecoder::single_step(body)?;
-            body.if_(single_step, |mut body| {
-                let state = State::new(&before_cpu);
-                state.checkpoint(&mut body)?;
-                body.return_(crate::ExecutionExitValues::step_complete())
-            })
+        move |body, eip, fallthrough| {
+            if fallthrough {
+                let single_step = RuntimeDecoder::single_step(body)?;
+                body.if_(single_step, |mut body| {
+                    State::new(&cpu).checkpoint(&mut body)?;
+                    body.return_(crate::ExecutionExitValues::step_complete())
+                })?;
+            }
+            if let Some(exits) = host_exits {
+                exits.dispatch(body, eip, |body| {
+                    if fallthrough {
+                        State::new(&cpu).checkpoint(body)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
         },
         move |body, decoded, continuation| {
             let single_step = RuntimeDecoder::single_step(&body)?;

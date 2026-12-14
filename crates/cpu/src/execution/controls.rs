@@ -35,12 +35,13 @@ impl Cpu {
         ExecutionInterrupt(self.context.clone())
     }
 
-    /// Executes one instruction unless interrupted before entry.
+    /// Executes one guest instruction. A pending interrupt or a bound host
+    /// exit takes precedence over the instruction.
     pub fn step(&mut self) -> ExecutionExit {
         self.execute(Entry::Step)
     }
 
-    /// Runs through guest branches until the interpreter reports an exit.
+    /// Runs through guest branches until a bound host exit or an interpreter exit.
     pub fn run(&mut self) -> ExecutionExit {
         self.execute(Entry::Run)
     }

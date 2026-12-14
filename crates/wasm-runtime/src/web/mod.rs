@@ -111,22 +111,7 @@ impl WasmBackend for WasmRuntime {
     }
 
     fn ensure_memory_size(&mut self, memory: &Self::Memory, byte_len: u64) -> Result<()> {
-        let memory = &memory.0.memory;
-        let pages = byte_len.div_ceil(65536);
-        let current = memory::size(memory)?;
-        if pages > current {
-            // js-sys's Memory::grow binding does not catch allocation failures.
-            let grow = Reflect::get(memory, &"grow".into())
-                .map_err(|error| js_error("get Wasm memory grow", error))?
-                .unchecked_into::<JsFunction>();
-            if let Err(error) = grow.call1(memory, &JsValue::from_f64((pages - current) as f64)) {
-                // A worker may have satisfied the request since our size check.
-                if memory::size(memory)? < pages {
-                    return Err(js_error("grow Wasm memory", error));
-                }
-            }
-        }
-        Ok(())
+        memory::ensure_size(&memory.0.memory, byte_len)
     }
 
     fn instantiate(

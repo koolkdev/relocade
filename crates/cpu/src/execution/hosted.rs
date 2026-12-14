@@ -35,6 +35,8 @@ impl Cpu {
         let dispatch = runtime.function(&dispatch_instance, abi::DISPATCH)?;
 
         let state = runtime.import_shared_memory(&context);
+        let exit_index = runtime.import_shared_memory(&memory.host_exits.index);
+        let bound_exit = memory.host_exits.import_bound_exit(&mut runtime);
         let guest = runtime.import_shared_memory(&memory.backing);
         let pages = memory.page_table(&mut runtime)?;
         let [resolve, query, complete] =
@@ -45,6 +47,8 @@ impl Cpu {
                 runtime.bind(abi::EXECUTION_CONTEXT, &state),
                 runtime.bind(abi::GUEST, &guest),
                 runtime.bind(abi::PAGE_TABLE, &pages),
+                runtime.bind(abi::HOST_EXIT_INDEX, &exit_index),
+                bound_exit,
                 runtime.bind(abi::DISPATCH, &dispatch),
                 runtime.bind(abi::DISPATCH_CALL, &dispatch),
                 resolve,
