@@ -5,7 +5,7 @@ use crate::{
     abi,
     memory::Memory,
     profile::EntryGuarantees,
-    runtime::{CallDispatch, Runtime},
+    runtime::{Dispatch, Runtime},
     state::{Cpu, State},
     CpuModel, ExecutionProfile, ExecutionTarget, MemoryBackend,
 };
@@ -30,7 +30,7 @@ impl ExecutionModule {
         program: &mut Program,
         target: ExecutionTarget,
         entry_guarantees: EntryGuarantees,
-        calls: CallDispatch,
+        dispatch: Dispatch,
     ) -> Self {
         let mut module = Self::new(
             program,
@@ -38,7 +38,7 @@ impl ExecutionModule {
             target.cpu_model,
             target.instruction_budgets,
             entry_guarantees,
-            calls,
+            dispatch,
         );
         match target.profile {
             ExecutionProfile::Real16 => module.declare_real_mode_interrupt(program),
@@ -54,7 +54,7 @@ impl ExecutionModule {
             CpuModel::default(),
             true,
             EntryGuarantees::for_target(crate::EntryAssumptions::LIVE),
-            CallDispatch::Resolve,
+            Dispatch::ResolveCalls,
         );
         module.declare_real_mode_interrupt(program);
         module
@@ -66,14 +66,14 @@ impl ExecutionModule {
         cpu_model: CpuModel,
         instruction_budgets: bool,
         entry_guarantees: EntryGuarantees,
-        calls: CallDispatch,
+        dispatch: Dispatch,
     ) -> Self {
         Self {
             cpu: Arc::new(Cpu::declare(program)),
             memory: Arc::new(Memory::declare(program, memory_backend)),
             entries: Arc::default(),
             call_links: Arc::new(CallLinks::declare(program)),
-            runtime: Runtime::declare(program, calls),
+            runtime: Runtime::declare(program, dispatch),
             cpu_model,
             instruction_budgets,
             entry_guarantees,

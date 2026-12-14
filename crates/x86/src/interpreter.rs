@@ -1,10 +1,11 @@
 //! Construction of the interpreter program shared by its run and step entries.
 
-use relocade_compiler::{BuildError, Program};
+use relocade_compiler::{BuildError, Func, Program};
 
 use crate::{
-    decode::RuntimeDecoder, execution::ExecutionModule, host_exits::HostExitLookup,
-    profile::EntryGuarantees, state::State, ExecutionProfile, ExecutionTarget, MemoryBackend,
+    abi, decode::RuntimeDecoder, execution::ExecutionModule, host_exits::HostExitLookup,
+    profile::EntryGuarantees, runtime::Dispatch, state::State, ExecutionProfile, ExecutionTarget,
+    MemoryBackend,
 };
 
 /// Builds one interpreter program exporting both `run` and `step`.
@@ -99,33 +100,40 @@ fn build(
     let mut program = Program::new();
     // Both budget policies share the interpreter. Disabled targets keep the
     // live allowance zero; snapshot compilation alone omits the checks.
-    let calls = match target.profile {
-        ExecutionProfile::Real16 => crate::runtime::CallDispatch::Resolve,
-        ExecutionProfile::Protected(_) => crate::runtime::CallDispatch::Import,
+    let dispatch = match target.profile {
+        ExecutionProfile::Real16 => Dispatch::ResolveCalls,
+        ExecutionProfile::Protected(_) => Dispatch::Imports,
     };
-    let execution = ExecutionModule::declare(&mut program, target, entry_guarantees, calls);
+    let execution = ExecutionModule::declare(&mut program, target, entry_guarantees, dispatch);
     define_interpreter(program, execution, None)
 }
 
-/// Build the hosted Flat32 interpreter. A host exit binding stops execution
-/// at the exact EIP, including on entry, step and fallthrough.
+/// Build the standalone Flat32 interpreter. All guest transfers continue
+/// inside the module. A host exit binding stops execution at the exact EIP.
 pub fn build_hosted_interpreter() -> Result<Program, BuildError> {
     let mut program = Program::new();
     let target = ExecutionTarget::from(crate::SegmentProfile::Flat32);
+    let run = program.declare(abi::RUN.signature());
     let execution = ExecutionModule::declare(
         &mut program,
         target,
         EntryGuarantees::for_target(target),
-        crate::runtime::CallDispatch::Import,
+        Dispatch::Local(run),
     );
     let exits = HostExitLookup::declare(&mut program);
-    define_interpreter(program, execution, Some(exits))
+    define_interpreter(program, execution, Some(HostedDispatch { run, exits }))
+}
+
+#[derive(Clone, Copy)]
+struct HostedDispatch {
+    run: Func,
+    exits: HostExitLookup,
 }
 
 fn define_interpreter(
     mut program: Program,
     execution: ExecutionModule,
-    host_exits: Option<HostExitLookup>,
+    hosted: Option<HostedDispatch>,
 ) -> Result<Program, BuildError> {
     execution.export_entries(&mut program)?;
     let cpu = execution.cpu.clone();
@@ -140,8 +148,8 @@ fn define_interpreter(
                     body.return_(crate::ExecutionExitValues::step_complete())
                 })?;
             }
-            if let Some(exits) = host_exits {
-                exits.dispatch(body, eip, |body| {
+            if let Some(hosted) = hosted {
+                hosted.exits.dispatch(body, eip, |body| {
                     if fallthrough {
                         State::new(&cpu).checkpoint(body)?;
                     }
@@ -166,8 +174,12 @@ fn define_interpreter(
         },
     )?;
 
-    for (export, single_step) in [(crate::abi::RUN, false), (crate::abi::STEP, true)] {
-        let wrapper = program.declare(export.signature());
+    let run = match hosted {
+        Some(local) => local.run,
+        None => program.declare(abi::RUN.signature()),
+    };
+    let step = program.declare(abi::STEP.signature());
+    for (export, wrapper, single_step) in [(abi::RUN, run, false), (abi::STEP, step, true)] {
         let decoder = decoder.clone();
         program.define(wrapper, move |body| {
             let single_step = body.value::<relocade_compiler::I1>(single_step)?;

@@ -49,8 +49,6 @@ pub type ResolveCallSignature = fn() -> (u32, bool);
 pub const EXECUTION_FUNCTIONS: Table<ExecutionSignature> =
     Table::new("relocade", "executionFunctions", 2);
 
-/// Standalone dispatch tail-calls the interpreter's run export through slot zero.
-pub const INTERPRETER_RUN: Table<ExecutionSignature> = Table::new("relocade", "interpreterRun", 1);
 /// Sparse index of host exit bindings keyed by the full EIP.
 pub const HOST_EXIT_INDEX: Memory = Memory {
     shared: true,

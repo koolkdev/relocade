@@ -14,7 +14,7 @@ fn exception_module(fallback_enabled: bool) -> CompiledModule {
         &mut program,
         target,
         crate::profile::EntryGuarantees::for_target(target),
-        crate::runtime::CallDispatch::Import,
+        crate::runtime::Dispatch::Imports,
     );
     let function = program.raw_function(
         Signature {

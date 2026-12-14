@@ -7,8 +7,6 @@ use relocade_wasm_runtime::{
 };
 use relocade_x86::{abi, EntryAssumptions, ExecutionContext};
 
-const DISPATCHER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dispatch.wasm"));
-
 impl Cpu {
     /// Creates a stopped CPU on its execution thread. The initial segment
     /// caches come from the supplied state. Guest loads consult the tables.
@@ -26,13 +24,7 @@ impl Cpu {
         context.write(0, &initial.to_bytes());
 
         let mut runtime = WasmRuntime::new()?;
-        let interpreter = module(&runtime, relocade_interpreter::flat32()).await?;
-        let dispatcher = module(&runtime, DISPATCHER).await?;
-
-        let entry = runtime.create_table(abi::INTERPRETER_RUN, None)?;
-        let dispatch_instance =
-            runtime.instantiate(&dispatcher, &[runtime.bind(abi::INTERPRETER_RUN, &entry)])?;
-        let dispatch = runtime.function(&dispatch_instance, abi::DISPATCH)?;
+        let interpreter = hosted_module(&runtime).await?;
 
         let state = runtime.import_shared_memory(&context);
         let exit_index = runtime.import_shared_memory(&memory.host_exits.index);
@@ -49,8 +41,6 @@ impl Cpu {
                 runtime.bind(abi::PAGE_TABLE, &pages),
                 runtime.bind(abi::HOST_EXIT_INDEX, &exit_index),
                 bound_exit,
-                runtime.bind(abi::DISPATCH, &dispatch),
-                runtime.bind(abi::DISPATCH_CALL, &dispatch),
                 resolve,
                 query,
                 complete,
@@ -58,8 +48,6 @@ impl Cpu {
         )?;
         let run = runtime.function(&instance, abi::RUN)?;
         let step = runtime.function(&instance, abi::STEP)?;
-        let target = runtime.import_function(&run);
-        entry.set(&mut runtime, 0, &target)?;
         Ok(Self {
             context,
             assumptions,
@@ -70,7 +58,8 @@ impl Cpu {
     }
 }
 
-async fn module(runtime: &WasmRuntime, bytes: &'static [u8]) -> Result<Module> {
+async fn hosted_module(runtime: &WasmRuntime) -> Result<Module> {
+    let bytes = relocade_interpreter::flat32();
     let compiler = runtime.compiler();
     Ok(match runtime.module_cache() {
         Some(cache) => {

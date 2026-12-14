@@ -592,9 +592,10 @@ imports have the signature `() -> ExecutionExit` and read the published CPU
 state. The host can bind both to the same function or observe calls separately.
 A step or a checkpoint that stops execution skips both imports.
 
-The [hosted Flat32 interpreter](crate::build_hosted_interpreter) checks the
-published EIP against the [host exit index](crate::host_exits) before decoding
-each instruction, including on entry, step and fallthrough.
+The standalone [Flat32 interpreter](crate::build_hosted_interpreter) handles
+dispatch inside its Wasm module. Calls, jumps and returns continue at `run`.
+Before decoding each instruction, including on entry, step and fallthrough,
+it checks the published EIP against the [host exit index](crate::host_exits).
 A bound address ends the block and returns `boundHostExit(eip)` directly.
 Single-step still stops after the preceding instruction. Bindings leave guest
 code readable and unchanged. Update them while all users are stopped.

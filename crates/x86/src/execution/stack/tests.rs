@@ -20,7 +20,7 @@ fn instruction(bytes: &[u8]) -> TestModule {
         &mut program,
         target,
         EntryGuarantees::for_target(target),
-        crate::runtime::CallDispatch::Import,
+        crate::runtime::Dispatch::Imports,
     );
     let decoded = SnapshotInstruction::decode(bytes, 0x1000, SegmentDefaultSize::Bits16).unwrap();
     let function = program.function::<crate::abi::ExecutionSignature>(move |body, ()| {

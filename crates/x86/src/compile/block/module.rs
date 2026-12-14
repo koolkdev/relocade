@@ -80,7 +80,7 @@ impl<'a> BlockModule<'a> {
             &mut program,
             compiler.target,
             guarantees,
-            crate::runtime::CallDispatch::Resolve,
+            crate::runtime::Dispatch::ResolveCalls,
         );
         Self {
             compiler,
