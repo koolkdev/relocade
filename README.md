@@ -69,10 +69,10 @@ The `pc` and `flat32` features of `relocade-interpreter` select the Wasm
 modules that Cargo generates on the build host. The live PC interpreter reads
 the current mode and loaded segment caches. The hosted Flat32 interpreter uses
 a host page table. Each exports `step` and `run`. Both native and browser
-runtimes load the same portable bytes. The CPU crate builds the standalone
-dispatcher and binds both hosted dispatch imports to it at startup. Code
-generation and compiler workers are build dependencies. The x86 test harness
-generates other profiles on demand and reuses them across tests.
+runtimes load the same portable bytes. The hosted module dispatches guest
+transfers locally and checks host exit bindings at instruction boundaries.
+The x86 test harness generates interpreters with external dispatch on demand
+to observe transfers and reuses them across tests.
 
 `relocade_x86::build_interpreter(profile)` constructs a `Program` containing both
 entry exports. The caller compiles that program once and selects an export when
@@ -98,8 +98,7 @@ available without an executor.
 `compile(bytes)` method compiles any module without borrowing the backend's live
 instances or host state. CPU startup looks up the selected interpreter in a
 shared `ModuleCache`, using that same compilation method on a cache miss.
-The hosted CPU also caches its fixed interpreter dispatcher. The PC machine
-compiles its own dispatcher and guest modules directly.
+The PC machine compiles its own dispatcher and guest modules directly.
 Backends provide optional cache storage through `module_cache()` and share it only
 with compatible engines. Native backends share a Wasmtime engine and cache within
 the process; browser backends share a cache within the same worker. The common

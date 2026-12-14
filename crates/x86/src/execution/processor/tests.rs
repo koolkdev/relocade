@@ -16,7 +16,7 @@ fn timestamp_module(tsc_supported: bool) -> CompiledModule {
         &mut program,
         target,
         crate::profile::EntryGuarantees::for_target(target),
-        crate::runtime::CallDispatch::Import,
+        crate::runtime::Dispatch::Imports,
     );
     let run = program.function::<crate::abi::ExecutionSignature>(move |body, ()| {
         let mut execution = module.builder(body, 0x1000)?;

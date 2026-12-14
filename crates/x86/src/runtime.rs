@@ -6,16 +6,18 @@ mod segments;
 use relocade_compiler::{BlockBuilder, BuildError, Func, Program, Table, TypedFunc};
 
 #[derive(Clone, Copy)]
-pub(crate) enum CallDispatch {
-    /// Let the embedding handle a completed call through its own dispatch import.
-    Import,
+pub(crate) enum Dispatch {
+    /// Send transfers and completed near calls to separate embedding imports.
+    Imports,
     /// Resolve calls through the embedding's entry table and optional profiling.
-    Resolve,
+    ResolveCalls,
+    /// Continue at the same local Wasm function for every transfer.
+    Local(Func),
 }
 
 #[derive(Clone, Copy)]
 enum CallTarget {
-    Imported(Func),
+    Direct(Func),
     Resolver {
         resolve: TypedFunc<crate::abi::ResolveCallSignature>,
         functions: Table,
@@ -32,17 +34,21 @@ pub(crate) struct Runtime {
 }
 
 impl Runtime {
-    pub(crate) fn declare(program: &mut Program, calls: CallDispatch) -> Self {
-        let dispatch = program.import_function(crate::abi::DISPATCH);
+    pub(crate) fn declare(program: &mut Program, policy: Dispatch) -> Self {
+        let dispatch = match policy {
+            Dispatch::Local(run) => run,
+            _ => program.import_function(crate::abi::DISPATCH),
+        };
         let interpret = program.import_function(crate::abi::INTERPRET);
         Self {
             ports: ports::Ports::declare(program),
             dispatch,
-            calls: match calls {
-                CallDispatch::Import => {
-                    CallTarget::Imported(program.import_function(crate::abi::DISPATCH_CALL))
+            calls: match policy {
+                Dispatch::Local(run) => CallTarget::Direct(run),
+                Dispatch::Imports => {
+                    CallTarget::Direct(program.import_function(crate::abi::DISPATCH_CALL))
                 }
-                CallDispatch::Resolve => CallTarget::Resolver {
+                Dispatch::ResolveCalls => CallTarget::Resolver {
                     resolve: crate::abi::RESOLVE_CALL.import(program),
                     functions: program.import_table(crate::abi::EXECUTION_FUNCTIONS),
                 },
@@ -59,7 +65,7 @@ impl Runtime {
     /// A checkpoint can stop a completed CALL or software INT before lookup.
     pub(crate) fn dispatch_call(self, mut body: BlockBuilder<'_>) -> Result<(), BuildError> {
         match self.calls {
-            CallTarget::Imported(dispatch) => body.tail_call(dispatch, &[]),
+            CallTarget::Direct(dispatch) => body.tail_call(dispatch, &[]),
             CallTarget::Resolver { resolve, functions } => {
                 let (slot, can_continue) = resolve.call(&mut body, ())?;
                 body.if_(can_continue.eq(false), |body| {

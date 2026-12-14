@@ -51,6 +51,7 @@ impl TestModule {
                         Module::new(relocade_interpreter::pc())
                     }
                     // Observe each guest transfer through the public dispatch imports.
+                    // The standalone Flat32 CPU handles those transfers internally.
                     (profile, backend) => {
                         let program = build_interpreter_with_memory(profile, backend)
                             .expect("build interpreter for the requested memory backend");
