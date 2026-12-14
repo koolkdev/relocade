@@ -126,6 +126,22 @@ impl GuestThread {
         }
     }
 
+    /// Redirect a stopped guest and abandon its entire chain of services.
+    /// Supply a continuation that no longer needs the old frames. Rejected
+    /// state leaves the pending future and suspended callers intact.
+    pub fn cancel_services(&mut self, next: &CpuState) -> CpuResult<()> {
+        self.cpu.restore(next)?;
+        self.release_services();
+        Ok(())
+    }
+
+    fn release_services(&mut self) {
+        self.active.take();
+        // Unwind innermost first. Each caller drops its receiver before
+        // its matching sender, so cancellation cannot wake a parked call.
+        while self.suspended.pop().is_some() {}
+    }
+
     fn poll_service(&mut self, cx: &mut Context<'_>) -> Poll<CpuResult<Option<Exception>>> {
         let mut service = self.active.take().expect("active service");
         let result = service.as_mut().poll(cx);
@@ -149,5 +165,11 @@ impl GuestThread {
                 Poll::Ready(Ok(None))
             }
         }
+    }
+}
+
+impl Drop for GuestThread {
+    fn drop(&mut self) {
+        self.release_services();
     }
 }

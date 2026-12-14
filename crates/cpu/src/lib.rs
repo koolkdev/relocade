@@ -2,6 +2,14 @@
 //! CPUs in the same process can share an [`AddressSpace`]. The host chooses
 //! when to enter each CPU and handles exits with the guest stopped.
 //!
+//! [`AddressSpace::bind_host_exit`] binds a mapped instruction address to a
+//! host exit. Guest reads see the stub bytes. Execution at that address returns
+//! the exit before the instruction runs. [`AddressSpace::unbind_host_exit`]
+//! restores ordinary execution at the address.
+//! [`GuestThread`] runs async Rust handlers and retains them across guest callbacks.
+//! The host prepares frames and chooses when to poll each thread. Dropping
+//! a run waiter preserves the pending call. Dropping the thread releases it.
+//!
 //! ```
 //! use relocade_cpu::{AddressSpace, Cpu, HostedConfig};
 //! use relocade_x86::ExecutionExit;
